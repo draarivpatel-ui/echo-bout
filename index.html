@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="description" content="Echo Bout — a zero-dependency browser fighting game where your next opponent is a ghost trained on your own habits. Built for Forbidden Finds Jam 1: Fighting Games.">
+  <meta name="theme-color" content="#0b1026">
+  <title>Echo Bout — Reactive Round Ghost Fighting Game</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="app">
+    <header id="hud" class="hidden">
+      <span id="hud-mode">Echo Bout</span>
+      <nav>
+        <button id="btn-boxes" type="button" class="hud-btn" title="Toggle hitbox overlay (B)">Hitboxes: ON</button>
+        <button id="btn-replay" type="button" class="hud-btn" title="Slow-mo replay (R)">Replay</button>
+        <button id="btn-onebutton" type="button" class="hud-btn" aria-pressed="false" title="Accessible 1-button + direction mode">1-Button Mode: OFF</button>
+        <button id="btn-menu" type="button" class="hud-btn" title="Back to menu (Esc)">Menu</button>
+      </nav>
+    </header>
+
+    <div id="stage-wrap">
+      <canvas id="game" width="960" height="540" aria-label="Echo Bout game canvas"></canvas>
+
+      <section id="menu" class="screen">
+        <h1>ECHO<span>BOUT</span></h1>
+        <p class="tagline">Your next opponent is a ghost trained on <em>your</em> habits.</p>
+        <div class="menu-buttons">
+          <button id="btn-arcade" type="button" class="big">Echo Arcade<small>3 rounds · 3 arenas · the Echo adapts</small></button>
+          <button id="btn-training" type="button" class="big">Training Lab<small>Hitboxes · frame data · slow-mo replay</small></button>
+          <button id="btn-demo" type="button" class="big">Guided Judge Demo<small>1-click deterministic exhibition bout</small></button>
+        </div>
+        <details class="controls">
+          <summary>Controls (keyboard + gamepad)</summary>
+          <table>
+            <tr><th>Action</th><th>Keyboard</th><th>Gamepad</th></tr>
+            <tr><td>Move</td><td>A / D or ← / →</td><td>D-pad / left stick</td></tr>
+            <tr><td>Jump</td><td>W or ↑</td><td>D-pad up / Y</td></tr>
+            <tr><td>Crouch / Block</td><td>S or ↓ = crouch-block (stops ALL)<br>hold back (away) = standing guard (stops lights, loses to heavies)</td><td>D-pad down / hold back</td></tr>
+            <tr><td>Light Strike</td><td>J or Z</td><td>A (button 0)</td></tr>
+            <tr><td>Heavy Strike</td><td>K or X</td><td>B (button 1)</td></tr>
+            <tr><td>Dash / Parry</td><td>L or C (parry window: first 8f)</td><td>X (button 2)</td></tr>
+            <tr><td>Slow-mo replay</td><td>R (Training)</td><td>—</td></tr>
+            <tr><td>Menu</td><td>Esc</td><td>—</td></tr>
+          </table>
+          <p>Accessible <strong>1-Button Mode</strong>: one button + direction. Button = light, forward+button = heavy, down+button = dash/parry, up = jump, hold back = standing guard, hold down = crouch-block. Toggle it any time from the HUD.</p>
+        </details>
+        <p class="disclosure">AI-assisted entry — built with Mistral Vibe (AI pair-programmer). All game code original, zero external dependencies. Created for <strong>Forbidden Finds Jam 1: Fighting Games</strong>.</p>
+      </section>
+
+      <section id="overlay" class="screen hidden">
+        <h2 id="overlay-title">RESULT</h2>
+        <p id="overlay-sub"></p>
+        <div class="menu-buttons">
+          <button id="btn-rematch" type="button" class="big">Rematch</button>
+          <button id="btn-menu2" type="button" class="big" onclick="document.getElementById('btn-menu').click()">Main Menu</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="src/engine.js"></script>
+  <script src="src/echo_ai.js"></script>
+  <script src="src/renderer.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>

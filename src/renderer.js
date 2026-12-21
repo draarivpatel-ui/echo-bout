@@ -1,0 +1,468 @@
+/*
+ * Echo Bout — renderer.js
+ * Canvas 2D presentation layer. Browser-only (uses document/canvas).
+ * Draws three distinct arenas, stylized fighters, HUD, and the Training Lab
+ * hitbox/hurtbox overlay. Reads Match snapshots; never mutates simulation.
+ */
+(function (global) {
+  'use strict';
+
+  var Engine = global.EchoEngine;
+
+  var ARENAS = [
+    {
+      id: 'courtyard',
+      name: 'Sunlit Courtyard',
+      sky: ['#f7d9a0', '#f2b56b'],
+      ground: '#c98a4b',
+      groundDark: '#a96f38',
+      accent: '#fff3d6',
+      far: '#e8c48a',
+      particle: '#ffe9b8',
+      decor: 'arches'
+    },
+    {
+      id: 'dojo',
+      name: 'Neon Dojo',
+      sky: ['#0b1026', '#1b1040'],
+      ground: '#1d2b4f',
+      groundDark: '#101a33',
+      accent: '#39e6ff',
+      far: '#141b38',
+      particle: '#ff4fd8',
+      decor: 'neon'
+    },
+    {
+      id: 'rooftop',
+      name: 'Clockwork Rooftop',
+      sky: ['#2b1d3a', '#6b3a4a'],
+      ground: '#3a3f4a',
+      groundDark: '#262a33',
+      accent: '#ffc14d',
+      far: '#241a30',
+      particle: '#ffd98a',
+      decor: 'gears'
+    }
+  ];
+
+  function Renderer(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.arenaIndex = 0;
+    this.showBoxes = false;
+    this.frameData = null; // {p1: {...}, p2: {...}} readouts for training
+    this.banner = null;    // {text, sub, frames}
+    this.echoProfileText = '';
+    this.mode = 'arcade';
+    this.slowmo = false;
+    this.time = 0;
+  }
+
+  Renderer.prototype.setArena = function (i) {
+    this.arenaIndex = ((i % ARENAS.length) + ARENAS.length) % ARENAS.length;
+  };
+
+  Renderer.prototype.arena = function () { return ARENAS[this.arenaIndex]; };
+
+  Renderer.prototype.resize = function () {
+    var rect = this.canvas.getBoundingClientRect();
+    var dpr = global.devicePixelRatio || 1;
+    this.canvas.width = Math.max(1, Math.round(rect.width * dpr));
+    this.canvas.height = Math.max(1, Math.round(rect.height * dpr));
+  };
+
+  // World (960 wide) -> canvas transform. Ground line sits at 82% height.
+  Renderer.prototype.worldTransform = function () {
+    var ctx = this.ctx;
+    var w = this.canvas.width;
+    var h = this.canvas.height;
+    var scale = w / Engine.STAGE_WIDTH;
+    var groundY = h * 0.82;
+    ctx.setTransform(scale, 0, 0, scale, 0, groundY);
+    return { scale: scale, groundY: groundY, w: w, h: h };
+  };
+
+  Renderer.prototype.draw = function (snap, dtFrames) {
+    this.time += dtFrames || 1;
+    var ctx = this.ctx;
+    var t = this.worldTransform();
+    var arena = this.arena();
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.drawSky(arena, t);
+    ctx.restore();
+
+    ctx.save();
+    this.worldTransform();
+    this.drawFarDecor(arena);
+    this.drawGround(arena);
+    if (snap) {
+      this.drawFighter(snap.p2, arena, false);
+      this.drawFighter(snap.p1, arena, true);
+      if (this.showBoxes) {
+        this.drawBoxes(snap.p1, '#39e6ff');
+        this.drawBoxes(snap.p2, '#ff5d73');
+      }
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (snap) this.drawHud(snap, t);
+    if (this.banner && this.banner.frames > 0) {
+      this.drawBanner(t);
+      this.banner.frames -= dtFrames || 1;
+    }
+    ctx.restore();
+  };
+
+  Renderer.prototype.drawSky = function (arena, t) {
+    var ctx = this.ctx;
+    var g = ctx.createLinearGradient(0, 0, 0, t.h);
+    g.addColorStop(0, arena.sky[0]);
+    g.addColorStop(1, arena.sky[1]);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, t.w, t.h);
+
+    // drifting particles (deterministic from time)
+    ctx.fillStyle = arena.particle;
+    for (var i = 0; i < 26; i++) {
+      var px = ((i * 173 + this.time * (0.3 + (i % 5) * 0.12)) % (Engine.STAGE_WIDTH + 80)) - 40;
+      var py = ((i * 97 + this.time * (0.15 + (i % 3) * 0.1)) % 420) + 30;
+      var s = 1.5 + (i % 3);
+      ctx.globalAlpha = 0.25 + 0.2 * Math.sin(this.time * 0.02 + i);
+      ctx.fillRect(px * t.scale, py * t.scale, s, s);
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  Renderer.prototype.drawFarDecor = function (arena) {
+    var ctx = this.ctx;
+    ctx.fillStyle = arena.far;
+    if (arena.decor === 'arches') {
+      for (var i = 0; i < 5; i++) {
+        var x = 60 + i * 200;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, -160);
+        ctx.arc(x + 45, -160, 45, Math.PI, 0);
+        ctx.lineTo(x + 90, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (arena.decor === 'neon') {
+      ctx.fillRect(0, -220, Engine.STAGE_WIDTH, 220);
+      ctx.strokeStyle = arena.accent;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.8;
+      for (var j = 0; j < 4; j++) {
+        var nx = 120 + j * 240;
+        ctx.strokeRect(nx, -190, 90, 150);
+        ctx.beginPath();
+        ctx.moveTo(nx + 45, -190);
+        ctx.lineTo(nx + 45, -240);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else {
+      // gears
+      for (var k = 0; k < 3; k++) {
+        var gx = 180 + k * 320;
+        var gy = -170 - (k % 2) * 60;
+        var r = 70 + (k % 2) * 24;
+        var rot = this.time * 0.004 * (k % 2 === 0 ? 1 : -1);
+        ctx.save();
+        ctx.translate(gx, gy);
+        ctx.rotate(rot);
+        ctx.beginPath();
+        for (var a = 0; a < 12; a++) {
+          var ang = (a / 12) * Math.PI * 2;
+          var rr = a % 2 === 0 ? r : r * 0.82;
+          ctx.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.restore();
+      }
+    }
+  };
+
+  Renderer.prototype.drawGround = function (arena) {
+    var ctx = this.ctx;
+    ctx.fillStyle = arena.ground;
+    ctx.fillRect(-200, 0, Engine.STAGE_WIDTH + 400, 400);
+    ctx.fillStyle = arena.groundDark;
+    for (var i = 0; i < Engine.STAGE_WIDTH; i += 48) {
+      ctx.fillRect(i, 0, 2, 400);
+    }
+    ctx.fillStyle = arena.accent;
+    ctx.globalAlpha = 0.5;
+    ctx.fillRect(-200, -3, Engine.STAGE_WIDTH + 400, 3);
+    ctx.globalAlpha = 1;
+  };
+
+  // ------------------------------------------------------------- fighters
+  var PALETTES = {
+    1: { body: '#2f6fed', trim: '#bcd4ff', ghost: false },
+    2: { body: '#8a4dff', trim: '#e3d4ff', ghost: false }
+  };
+
+  Renderer.prototype.drawFighter = function (f, arena, isPlayer) {
+    var ctx = this.ctx;
+    var pal = isPlayer ? PALETTES[1] : {
+      body: this.mode === 'arcade' && this.arenaIndex > 0 ? '#39e6ff' : PALETTES[2].body,
+      trim: '#dffbff',
+      ghost: this.mode === 'arcade' && this.arenaIndex > 0
+    };
+    var h = f.crouching ? Engine.CROUCH_HEIGHT : Engine.STAND_HEIGHT;
+    if (f.airborne) h = Engine.STAND_HEIGHT - 8;
+    var halfW = Engine.FIGHTER_HALF_WIDTH;
+
+    ctx.save();
+    ctx.translate(f.x, -f.y); // world y grows up; canvas y grows down
+
+    // shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, halfW + 6, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (pal.ghost) ctx.globalAlpha = 0.85;
+
+    // ko: lie down
+    if (f.state === Engine.STATE.KO) {
+      ctx.rotate(f.facing * -Math.PI / 2.4);
+      ctx.translate(0, -8);
+    }
+
+    var lean = 0;
+    if (f.state === Engine.STATE.WALK_F) lean = f.facing * 0.12;
+    if (f.state === Engine.STATE.ATTACK) lean = f.facing * 0.2;
+    if (f.state === Engine.STATE.HITSTUN) lean = -f.facing * 0.25;
+    ctx.rotate(lean);
+
+    // legs
+    ctx.strokeStyle = pal.body;
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    var crouch = f.crouching ? 0.55 : 1;
+    ctx.beginPath();
+    ctx.moveTo(-5, 0); ctx.lineTo(-7, -h * 0.45 * crouch);
+    ctx.moveTo(5, 0); ctx.lineTo(7, -h * 0.45 * crouch);
+    ctx.stroke();
+
+    // torso
+    ctx.fillStyle = pal.body;
+    ctx.beginPath();
+    ctx.roundRect(-halfW + 4, -h * 0.92 * crouch, (halfW - 4) * 2, h * 0.5 * crouch, 6);
+    ctx.fill();
+
+    // head
+    ctx.fillStyle = pal.trim;
+    ctx.beginPath();
+    ctx.arc(0, -h * 0.98 * crouch, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // arms / weapon arm per state
+    ctx.strokeStyle = pal.trim;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    var shoulderY = -h * 0.8 * crouch;
+    if (f.state === Engine.STATE.ATTACK && f.move) {
+      var m = Engine.MOVES[f.move];
+      var ext = f.moveFrame >= m.startup && f.moveFrame < m.startup + m.active ? 1 : 0.45;
+      var reach = (m.reach - 14) * ext;
+      ctx.moveTo(0, shoulderY);
+      ctx.lineTo(f.facing * reach, shoulderY + (f.move === 'heavy' ? 14 : -6));
+      // strike arc
+      if (ext === 1) {
+        ctx.strokeStyle = arena.accent;
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.7;
+        ctx.beginPath();
+        ctx.arc(f.facing * 10, shoulderY, m.reach * 0.8, f.facing === 1 ? -0.9 : Math.PI - 0.9, f.facing === 1 ? 0.9 : Math.PI + 0.9);
+        ctx.stroke();
+        ctx.globalAlpha = pal.ghost ? 0.85 : 1;
+      }
+    } else if (f.state === Engine.STATE.DASH) {
+      ctx.moveTo(0, shoulderY);
+      ctx.lineTo(f.facing * 20, shoulderY + 4);
+      ctx.moveTo(0, shoulderY + 6);
+      ctx.lineTo(-f.facing * 14, shoulderY + 10);
+      // parry shimmer
+      if (f.parryActive) {
+        ctx.strokeStyle = '#ffe14d';
+        ctx.lineWidth = 2.5;
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.arc(0, -h * 0.5, halfW + 12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = pal.ghost ? 0.85 : 1;
+      }
+    } else if (f.blocking) {
+      ctx.moveTo(0, shoulderY);
+      ctx.lineTo(f.facing * 12, shoulderY - 10);
+      ctx.moveTo(0, shoulderY + 4);
+      ctx.lineTo(f.facing * 12, shoulderY + 2);
+      ctx.strokeStyle = '#9fe8ff';
+    } else {
+      ctx.moveTo(0, shoulderY);
+      ctx.lineTo(f.facing * 10, shoulderY + 12);
+      ctx.moveTo(0, shoulderY + 2);
+      ctx.lineTo(-f.facing * 8, shoulderY + 14);
+    }
+    ctx.stroke();
+
+    // ghost echo trail
+    if (pal.ghost) {
+      ctx.globalAlpha = 0.18;
+      ctx.fillStyle = '#39e6ff';
+      for (var g = 1; g <= 3; g++) {
+        ctx.beginPath();
+        ctx.roundRect(-halfW + 4 - f.facing * g * 9, -h * 0.92, (halfW - 4) * 2, h * 0.5, 6);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // hitstun flash
+    if (f.state === Engine.STATE.HITSTUN && f.stateFrame < 4) {
+      ctx.globalAlpha = 0.5;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(-halfW, -h, halfW * 2, h, 8);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+  };
+
+  Renderer.prototype.drawBoxes = function (f, color) {
+    var ctx = this.ctx;
+    var hurt = f.hurtbox;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.9;
+    // hurtbox (y is bottom, world up-positive)
+    ctx.strokeRect(hurt.x, -(hurt.y + hurt.h), hurt.w, hurt.h);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.12;
+    ctx.fillRect(hurt.x, -(hurt.y + hurt.h), hurt.w, hurt.h);
+    ctx.globalAlpha = 0.9;
+    var hit = f.hitbox;
+    if (hit) {
+      ctx.strokeStyle = '#ffd23e';
+      ctx.fillStyle = '#ffd23e';
+      ctx.globalAlpha = 0.25;
+      ctx.fillRect(hit.x, -(hit.y + hit.h), hit.w, hit.h);
+      ctx.globalAlpha = 1;
+      ctx.strokeRect(hit.x, -(hit.y + hit.h), hit.w, hit.h);
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  // ------------------------------------------------------------------ HUD
+  Renderer.prototype.drawHud = function (snap, t) {
+    var ctx = this.ctx;
+    var w = t.w;
+    var barW = w * 0.38;
+    var barH = Math.max(14, t.h * 0.028);
+    var y = t.h * 0.035;
+    var pad = w * 0.02;
+
+    function healthBar(x, health, flip, label, ghost) {
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(x - 2, y - 2, barW + 4, barH + 4);
+      ctx.fillStyle = ghost ? '#39e6ff' : (label === 'P1' ? '#2f6fed' : '#8a4dff');
+      var fw = barW * Math.max(0, health) / Engine.MAX_HEALTH;
+      ctx.fillRect(flip ? x + barW - fw : x, y, fw, barH);
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - 2, y - 2, barW + 4, barH + 4);
+      ctx.fillStyle = '#fff';
+      ctx.font = '600 ' + Math.max(11, t.h * 0.022) + 'px system-ui, sans-serif';
+      ctx.textAlign = flip ? 'right' : 'left';
+      ctx.fillText(label, flip ? x + barW : x, y + barH + Math.max(14, t.h * 0.026));
+    }
+
+    healthBar(pad, snap.p1.health, false, 'P1  YOU', false);
+    healthBar(w - pad - barW, snap.p2.health, true,
+      this.mode === 'arcade' && this.arenaIndex > 0 ? 'ECHO GHOST' : 'P2', this.mode === 'arcade' && this.arenaIndex > 0);
+
+    // round pips
+    var pipY = y + barH + Math.max(20, t.h * 0.034);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff';
+    ctx.font = '700 ' + Math.max(12, t.h * 0.024) + 'px system-ui, sans-serif';
+    ctx.fillText('ROUND ' + snap.round, w / 2, pipY);
+    for (var i = 0; i < 2; i++) {
+      ctx.beginPath();
+      ctx.arc(w / 2 - 14 + i * 28, pipY + 14, 5, 0, Math.PI * 2);
+      ctx.fillStyle = i < snap.wins[1] ? '#2f6fed' : 'rgba(255,255,255,0.25)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(w / 2 + 14 + i * 28 - 28, pipY + 14, 5, 0, Math.PI * 2);
+      ctx.fillStyle = i < snap.wins[2] ? '#ff5d73' : 'rgba(255,255,255,0.25)';
+      ctx.fill();
+    }
+
+    // timer
+    var timeLeft = Math.max(0, Math.ceil((Engine.ROUND_TIME_FRAMES - snap.roundFrame) / Engine.FPS));
+    ctx.font = '800 ' + Math.max(18, t.h * 0.04) + 'px system-ui, sans-serif';
+    ctx.fillStyle = timeLeft <= 10 ? '#ff5d73' : '#fff';
+    ctx.fillText(String(timeLeft), w / 2, y + barH + 4);
+
+    // echo counter-profile line
+    if (this.echoProfileText) {
+      ctx.font = '600 ' + Math.max(11, t.h * 0.021) + 'px system-ui, sans-serif';
+      ctx.fillStyle = '#39e6ff';
+      ctx.textAlign = 'center';
+      ctx.fillText(this.echoProfileText, w / 2, t.h * 0.975);
+    }
+
+    // training frame-data readout
+    if (this.mode === 'training' && this.frameData) {
+      ctx.textAlign = 'left';
+      ctx.font = '12px ui-monospace, monospace';
+      var lines = this.frameData;
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(pad, t.h * 0.16, 250, 14 * lines.length + 10);
+      ctx.fillStyle = '#9fe8ff';
+      for (var li = 0; li < lines.length; li++) {
+        ctx.fillText(lines[li], pad + 8, t.h * 0.16 + 18 + li * 14);
+      }
+    }
+  };
+
+  Renderer.prototype.drawBanner = function (t) {
+    var ctx = this.ctx;
+    var b = this.banner;
+    var alpha = Math.min(1, b.frames / 20);
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(0, t.h * 0.36, t.w, t.h * 0.2);
+    ctx.fillStyle = '#fff';
+    ctx.font = '900 ' + Math.max(30, t.h * 0.09) + 'px system-ui, sans-serif';
+    ctx.fillText(b.text, t.w / 2, t.h * 0.47);
+    if (b.sub) {
+      ctx.font = '600 ' + Math.max(14, t.h * 0.03) + 'px system-ui, sans-serif';
+      ctx.fillStyle = '#ffd23e';
+      ctx.fillText(b.sub, t.w / 2, t.h * 0.53);
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  Renderer.prototype.setBanner = function (text, sub, frames) {
+    this.banner = { text: text, sub: sub || '', frames: frames || 90 };
+  };
+
+  global.EchoRenderer = { Renderer: Renderer, ARENAS: ARENAS };
+})(typeof self !== 'undefined' ? self : this);

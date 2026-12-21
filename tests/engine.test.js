@@ -1,0 +1,411 @@
+'use strict';
+/* Deterministic engine tests: hitboxes/hurtboxes, frame states, guard/parry,
+ * movement, round transitions. Run with: node --test tests/ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Engine = require('../src/engine.js');
+
+function blank() {
+  return { left: false, right: false, up: false, down: false, light: false, heavy: false, dash: false };
+}
+function input(over) { return Object.assign(blank(), over); }
+
+// Create a match and skip the intro so phase === 'fight'.
+function fightMatch(opts) {
+  const m = new Engine.Match(opts);
+  for (let i = 0; i < Engine.ROUND_INTRO_FRAMES; i++) m.step(blank(), blank());
+  assert.equal(m.phase, 'fight', 'intro should complete');
+  return m;
+}
+
+// Step until predicate(snapshot) or maxFrames; returns {snap, frames}
+function stepUntil(m, in1, in2, pred, maxFrames) {
+  for (let i = 0; i < maxFrames; i++) {
+    const snap = m.step(typeof in1 === 'function' ? in1(i) : in1, typeof in2 === 'function' ? in2(i) : in2);
+    if (pred(snap)) return { snap, frames: i + 1 };
+  }
+  return { snap: m.snapshot(), frames: maxFrames };
+}
+
+// ---------------------------------------------------------------- hurtboxes
+test('hurtbox: standing fighter has full-height box centered on x', () => {
+  const f = new Engine.Fighter(1, 100, 1);
+  const hb = f.hurtbox();
+  assert.deepEqual(hb, { x: 100 - 17, y: 0, w: 34, h: Engine.STAND_HEIGHT });
+});
+
+test('hurtbox: crouching fighter is shorter', () => {
+  const f = new Engine.Fighter(1, 100, 1);
+  f.crouching = true;
+  assert.equal(f.hurtbox().h, Engine.CROUCH_HEIGHT);
+});
+
+test('hurtbox: airborne fighter uses jump height', () => {
+  const f = new Engine.Fighter(1, 100, 1);
+  f.airborne = true;
+  assert.equal(f.hurtbox().h, Engine.STAND_HEIGHT - 8);
+});
+
+// ------------------------------------------------------------------ hitboxes
+test('hitbox: null when idle', () => {
+  const f = new Engine.Fighter(1, 100, 1);
+  assert.equal(f.hitbox(), null);
+});
+
+test('hitbox: null during startup frames', () => {
+  const m = fightMatch({ p1x: 430, p2x: 700 });
+  m.step(input({ light: true }), blank()); // attack starts, moveFrame = 0
+  assert.equal(m.p1.state, Engine.STATE.ATTACK);
+  assert.equal(m.p1.hitbox(), null, 'frame 0 is startup');
+  m.step(blank(), blank());
+  m.step(blank(), blank());
+  assert.equal(m.p1.moveFrame, 2);
+  assert.equal(m.p1.hitbox(), null, 'still startup');
+});
+
+test('hitbox: active during active frames with correct reach', () => {
+  const m = fightMatch({ p1x: 430, p2x: 700 });
+  m.step(input({ light: true }), blank());
+  for (let i = 0; i < 4; i++) m.step(blank(), blank());
+  assert.equal(m.p1.moveFrame, 4);
+  const hb = m.p1.hitbox();
+  assert.ok(hb, 'hitbox exists on first active frame');
+  assert.equal(hb.move, 'light');
+  assert.equal(hb.w, Engine.MOVES.light.hitBoxWidth);
+  // p1 faces right: box extends to the right of the body
+  assert.ok(hb.x >= m.p1.x + Engine.FIGHTER_HALF_WIDTH - 0.001);
+});
+
+test('hitbox: mirrored for left-facing fighter', () => {
+  const m = fightMatch({ p1x: 700, p2x: 430 });
+  // p2 (id 2) at 430 faces right toward p1... force a left-facing attacker:
+  const f = new Engine.Fighter(2, 500, -1);
+  f.state = Engine.STATE.ATTACK;
+  f.move = 'light';
+  f.moveFrame = 4;
+  const hb = f.hitbox();
+  assert.equal(hb.x, 500 - Engine.FIGHTER_HALF_WIDTH - Engine.MOVES.light.hitBoxWidth);
+});
+
+test('hitbox: disappears once the strike has connected', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), blank());
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 20);
+  assert.ok(snap.p2.health < 100, 'strike connected');
+  assert.equal(m.p1.hitbox(), null, 'no multi-hit from one strike');
+});
+
+test('hitbox: rectsOverlap sanity', () => {
+  assert.ok(Engine.rectsOverlap({ x: 0, y: 0, w: 10, h: 10 }, { x: 5, y: 5, w: 10, h: 10 }));
+  assert.ok(!Engine.rectsOverlap({ x: 0, y: 0, w: 10, h: 10 }, { x: 20, y: 0, w: 10, h: 10 }));
+});
+
+// ------------------------------------------------------------- frame states
+test('light strike: startup then active then recovery then idle', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  const L = Engine.MOVES.light;
+  m.step(input({ light: true }), blank());
+  assert.equal(m.p1.state, Engine.STATE.ATTACK);
+  // whiff (opponent far away) and run the full move
+  const seen = new Set();
+  for (let i = 0; i < L.startup + L.active + L.recovery + 2; i++) {
+    m.step(blank(), blank());
+    seen.add(m.p1.isAttackActive() ? 'active' : (m.p1.isAttackRecovery() ? 'recovery' : 'startup'));
+  }
+  assert.ok(seen.has('startup') && seen.has('active') && seen.has('recovery'));
+  assert.equal(m.p1.state, Engine.STATE.IDLE, 'returns to idle after recovery');
+  assert.equal(m.p1.move, null);
+});
+
+test('light strike: deals 6 damage and 13f hitstun on clean hit', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), blank());
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 20);
+  assert.equal(snap.p2.health, 100 - Engine.MOVES.light.damage);
+  assert.equal(snap.p2.state, Engine.STATE.HITSTUN);
+  // count hitstun frames
+  let stunFrames = 1; // connect frame already shows HITSTUN
+  let s = snap;
+  while (s.p2.state === Engine.STATE.HITSTUN && stunFrames < 40) {
+    s = m.step(blank(), blank());
+    if (s.p2.state === Engine.STATE.HITSTUN) stunFrames++;
+  }
+  assert.equal(stunFrames, Engine.MOVES.light.hitstun);
+});
+
+test('heavy strike: deals 14 damage with longer hitstun', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ heavy: true }), blank());
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 30);
+  assert.equal(snap.p2.health, 100 - Engine.MOVES.heavy.damage);
+  assert.equal(snap.p2.state, Engine.STATE.HITSTUN);
+});
+
+test('whiffed heavy is punishable: long recovery where defender can act', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  m.step(input({ heavy: true }), blank());
+  const H = Engine.MOVES.heavy;
+  // run through startup+active, confirm still in recovery and unable to act
+  for (let i = 0; i < H.startup + H.active; i++) m.step(blank(), blank());
+  assert.equal(m.p1.state, Engine.STATE.ATTACK);
+  assert.ok(m.p1.isAttackRecovery());
+  assert.ok(!m.p1.canAct(), 'attacker cannot act during recovery');
+});
+
+test('no damage during startup frames even in range', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), blank());
+  m.step(blank(), blank());
+  m.step(blank(), blank());
+  assert.equal(m.p2.health, 100, 'startup frames deal no damage');
+});
+
+// ------------------------------------------------------------- guard & parry
+test('crouch-block stops a light strike with zero chip', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), input({ down: true }));
+  const { snap } = stepUntil(m, blank(), input({ down: true }), (s) =>
+    s.events.some((e) => e.type === 'block') || s.p2.health < 100, 20);
+  assert.ok(snap.events.some((e) => e.type === 'block'), 'block event fired');
+  assert.equal(snap.p2.health, 100, 'light has 0 chip');
+  assert.equal(snap.p2.state, Engine.STATE.BLOCKSTUN);
+});
+
+test('crouch-block stops a heavy but takes 2 chip damage', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ heavy: true }), input({ down: true }));
+  const { snap } = stepUntil(m, blank(), input({ down: true }), (s) =>
+    s.events.some((e) => e.type === 'block') || s.p2.health < 100, 30);
+  assert.ok(snap.events.some((e) => e.type === 'block'));
+  assert.equal(snap.p2.health, 100 - Engine.MOVES.heavy.chip);
+});
+
+test('standing back-guard stops lights but loses to heavies (low)', () => {
+  // p2 at 480 faces left; holding RIGHT walks away = standing guard.
+  const mLight = fightMatch({ p1x: 430, p2x: 480 });
+  mLight.step(input({ light: true }), input({ right: true }));
+  const r1 = stepUntil(mLight, blank(), input({ right: true }), (s) =>
+    s.events.some((e) => e.type === 'block' || e.type === 'hit'), 20);
+  assert.ok(r1.snap.events.some((e) => e.type === 'block'), 'light blocked by standing guard');
+  assert.equal(r1.snap.p2.health, 100);
+
+  const mHeavy = fightMatch({ p1x: 430, p2x: 480 });
+  mHeavy.step(input({ heavy: true }), input({ right: true }));
+  const r2 = stepUntil(mHeavy, blank(), input({ right: true }), (s) =>
+    s.events.some((e) => e.type === 'block' || e.type === 'hit'), 30);
+  assert.ok(r2.snap.events.some((e) => e.type === 'hit'), 'heavy blows through standing guard');
+  assert.equal(r2.snap.p2.health, 100 - Engine.MOVES.heavy.damage);
+});
+
+test('blockstun lasts exactly the move blockstun frames', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), input({ down: true }));
+  const { snap } = stepUntil(m, blank(), input({ down: true }), (s) =>
+    s.p2.state === Engine.STATE.BLOCKSTUN, 20);
+  let count = 1;
+  let s = snap;
+  while (s.p2.state === Engine.STATE.BLOCKSTUN && count < 40) {
+    s = m.step(blank(), input({ down: true }));
+    if (s.p2.state === Engine.STATE.BLOCKSTUN) count++;
+  }
+  assert.equal(count, Engine.MOVES.light.blockstun);
+});
+
+test('parry: dash parry-window negates damage and punishes attacker', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  // p2 dashes (parry stance) on the same frame p1 starts a light.
+  m.step(input({ light: true }), input({ dash: true }));
+  const { snap } = stepUntil(m, blank(), blank(), (s) =>
+    s.events.some((e) => e.type === 'parry' || e.type === 'hit'), 20);
+  assert.ok(snap.events.some((e) => e.type === 'parry'), 'parry event fired');
+  assert.equal(snap.p2.health, 100, 'parried strike deals no damage');
+  assert.equal(snap.p1.state, Engine.STATE.BLOCKSTUN, 'attacker is punished');
+  assert.equal(m.p1.stunFrames, Engine.PARRY_PUNISH_FRAMES);
+});
+
+test('parry window expires: late strike hits the dashing defender', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(blank(), input({ dash: true })); // p2 dashes on frame 0
+  for (let i = 0; i < 6; i++) m.step(blank(), blank()); // dash frame ~7
+  m.step(input({ light: true }), blank()); // attack starts late
+  const { snap } = stepUntil(m, blank(), blank(), (s) =>
+    s.events.some((e) => e.type === 'parry' || e.type === 'hit'), 20);
+  assert.ok(!snap.events.some((e) => e.type === 'parry'), 'no parry outside window');
+  assert.ok(snap.events.some((e) => e.type === 'hit'), 'strike connects');
+  assert.equal(snap.p2.health, 100 - Engine.MOVES.light.damage);
+});
+
+// ---------------------------------------------------------------- movement
+test('walk forward moves at WALK_SPEED per frame', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  const x0 = m.p1.x;
+  for (let i = 0; i < 10; i++) m.step(input({ right: true }), blank());
+  assert.ok(Math.abs((m.p1.x - x0) - Engine.WALK_SPEED * 10) < 1e-9);
+});
+
+test('walk backward is slower than forward', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  const x0 = m.p1.x;
+  for (let i = 0; i < 10; i++) m.step(input({ left: true }), blank());
+  const moved = x0 - m.p1.x;
+  assert.ok(moved > 0 && moved < Engine.WALK_SPEED * 10, 'backward walk is slower');
+});
+
+test('jump: leaves ground, follows gravity arc, lands', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  m.step(input({ up: true }), blank());
+  assert.ok(m.p1.airborne, 'airborne after jump input');
+  m.step(blank(), blank());
+  assert.ok(m.p1.y > 0, 'gains height');
+  let maxY = 0;
+  let landed = false;
+  for (let i = 0; i < 90; i++) {
+    m.step(blank(), blank());
+    maxY = Math.max(maxY, m.p1.y);
+    if (!m.p1.airborne) { landed = true; break; }
+  }
+  assert.ok(landed, 'lands within 90 frames');
+  assert.equal(m.p1.y, 0);
+  assert.ok(maxY > 80, 'jump reaches meaningful height');
+});
+
+test('fighters are clamped inside the stage', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  for (let i = 0; i < 200; i++) m.step(input({ left: true }), blank());
+  assert.equal(m.p1.x, Engine.FIGHTER_HALF_WIDTH);
+});
+
+test('bodies push apart instead of overlapping', () => {
+  const m = fightMatch({ p1x: 480, p2x: 490 });
+  m.step(blank(), blank());
+  const dist = Math.abs(m.p2.x - m.p1.x);
+  assert.ok(dist >= Engine.FIGHTER_HALF_WIDTH * 2 - 1e-9, 'minimum separation enforced');
+});
+
+test('fighters auto-face each other', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  assert.equal(m.p1.facing, 1);
+  assert.equal(m.p2.facing, -1);
+  // cross them over
+  m.p1.x = 500; m.p2.x = 440;
+  m.step(blank(), blank());
+  assert.equal(m.p1.facing, -1);
+  assert.equal(m.p2.facing, 1);
+});
+
+// ------------------------------------------------------------ round flow
+test('intro phase lasts ROUND_INTRO_FRAMES then FIGHT', () => {
+  const m = new Engine.Match({});
+  assert.equal(m.phase, 'intro');
+  for (let i = 0; i < Engine.ROUND_INTRO_FRAMES - 1; i++) m.step(blank(), blank());
+  assert.equal(m.phase, 'intro');
+  const snap = m.step(blank(), blank());
+  assert.equal(snap.phase, 'fight');
+  assert.ok(snap.events.some((e) => e.type === 'fight'));
+});
+
+test('KO ends the round with the attacker as winner', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.p2.health = 6;
+  m.step(input({ light: true }), blank());
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd', 30);
+  assert.equal(snap.phase, 'roundEnd');
+  assert.equal(snap.winner, 1);
+  assert.deepEqual(snap.wins, { 1: 1, 2: 0 });
+  assert.ok(snap.events.some((e) => e.type === 'ko'));
+  assert.equal(snap.p2.state, Engine.STATE.KO);
+});
+
+test('nextRound resets health, positions and phase', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.p2.health = 6;
+  m.step(input({ light: true }), blank());
+  stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd', 30);
+  assert.ok(m.nextRound());
+  assert.equal(m.round, 2);
+  assert.equal(m.phase, 'intro');
+  assert.equal(m.p1.health, 100);
+  assert.equal(m.p2.health, 100);
+  assert.equal(m.p1.x, Engine.STAGE_WIDTH / 2 - 120);
+});
+
+test('match ends after 3 rounds (arcade format)', () => {
+  const m = new Engine.Match({ roundsToWin: 99 });
+  for (let round = 1; round <= 3; round++) {
+    for (let i = 0; i < Engine.ROUND_INTRO_FRAMES; i++) m.step(blank(), blank());
+    m.p1.x = 430; m.p2.x = 490; m.p2.health = 6;
+    m.step(input({ light: true }), blank());
+    stepUntil(m, blank(), blank(), (s) => s.phase !== 'fight', 30);
+    if (round < 3) {
+      assert.equal(m.phase, 'roundEnd');
+      m.nextRound();
+    }
+  }
+  assert.equal(m.phase, 'matchEnd');
+  assert.equal(m.matchWinner, 1);
+  assert.deepEqual(m.wins, { 1: 3, 2: 0 });
+});
+
+test('timeout: higher health wins the round', () => {
+  const m = fightMatch({});
+  m.p1.health = 40; // p2 at 100
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd', Engine.ROUND_TIME_FRAMES + 10);
+  assert.equal(snap.phase, 'roundEnd');
+  assert.equal(snap.winner, 2);
+});
+
+test('timeout with equal health is a draw', () => {
+  const m = fightMatch({});
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd', Engine.ROUND_TIME_FRAMES + 10);
+  assert.equal(snap.winner, 0);
+});
+
+// ------------------------------------------------------------ determinism
+test('same seed + same inputs => identical simulation (determinism)', () => {
+  function run() {
+    const m = new Engine.Match({ seed: 99 });
+    const log = [];
+    for (let i = 0; i < 600; i++) {
+      const in1 = input({ right: i % 40 < 20, light: i % 25 === 0, down: i % 70 < 10 });
+      const in2 = input({ left: i % 30 < 15, heavy: i % 33 === 0 });
+      const snap = m.step(in1, in2);
+      log.push(JSON.stringify(snap));
+    }
+    return log.join('|');
+  }
+  assert.equal(run(), run());
+});
+
+test('seeded RNG is reproducible and seed-sensitive', () => {
+  const a = Engine.makeRng(42);
+  const b = Engine.makeRng(42);
+  const c = Engine.makeRng(43);
+  const seqA = [a(), a(), a()];
+  const seqB = [b(), b(), b()];
+  assert.deepEqual(seqA, seqB);
+  assert.notDeepEqual(seqA, [c(), c(), c()]);
+  for (const v of seqA) assert.ok(v >= 0 && v < 1);
+});
+
+test('fixed timestep constants: 60 Hz simulation', () => {
+  assert.equal(Engine.FPS, 60);
+  assert.ok(Math.abs(Engine.FRAME_MS - 1000 / 60) < 1e-9);
+});
+
+test('full AI-vs-AI bout completes without NaN and reaches matchEnd', () => {
+  const EchoAI = require('../src/echo_ai.js');
+  const m = new Engine.Match({ roundsToWin: 2, seed: 5 });
+  const ai1 = new EchoAI.SparringAI(111);
+  const ai2 = new EchoAI.SparringAI(222);
+  let guard = 0;
+  while (m.phase !== 'matchEnd' && guard < 30000) {
+    if (m.phase === 'roundEnd') { m.nextRound(); continue; }
+    const snap = m.step(ai1.step(m.p1, m.p2), ai2.step(m.p2, m.p1));
+    for (const f of [snap.p1, snap.p2]) {
+      assert.ok(Number.isFinite(f.x) && Number.isFinite(f.y), 'positions stay finite');
+    }
+    guard++;
+  }
+  assert.equal(m.phase, 'matchEnd', 'bout reaches a conclusion');
+  assert.ok(guard < 30000);
+});

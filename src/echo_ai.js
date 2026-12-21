@@ -1,0 +1,307 @@
+/*
+ * Echo Bout — echo_ai.js
+ * The Reactive Round Ghost. Trained deterministically from the player's own
+ * previous-round input distribution (attack cadence, spacing habits, jump/block
+ * ratios, favorite strike ranges) and actively punishes repeated habits.
+ * ZERO DOM dependencies; pure functions of (state, profile, seeded RNG).
+ */
+(function (global, factory) {
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = factory(require('./engine.js'));
+  } else {
+    global.EchoAI = factory(global.EchoEngine);
+  }
+})(typeof self !== 'undefined' ? self : this, function (Engine) {
+  'use strict';
+
+  var STATE = Engine.STATE;
+  var MOVES = Engine.MOVES;
+
+  // ------------------------------------------------------------ habit analysis
+  // Turn a RoundRecorder into a normalized counter-profile.
+  function analyzeHabits(recorder) {
+    var total = Math.max(1, recorder.totalFrames);
+    var attacks = recorder.attacks;
+    var attackCount = attacks.length;
+
+    var lightCount = 0, heavyCount = 0, rangeSum = 0;
+    var dashJab = 0, jumpIn = 0, whiffPunishable = 0;
+    var rangeBuckets = { close: 0, mid: 0, far: 0 };
+
+    for (var i = 0; i < attackCount; i++) {
+      var a = attacks[i];
+      if (a.move === 'light') lightCount++; else heavyCount++;
+      rangeSum += a.range;
+      if (a.range < 70) rangeBuckets.close++;
+      else if (a.range < 130) rangeBuckets.mid++;
+      else rangeBuckets.far++;
+
+      // dash -> attack within 14 frames? (frames[k-1] holds totalFrames k)
+      var f = a.frame;
+      var idx = f - 1;
+      for (var b = Math.max(0, idx - 14); b < idx; b++) {
+        var fr = recorder.frames[b];
+        if (fr && fr.input.dash) { dashJab++; break; }
+      }
+      // jump-in: jump within prior 40 frames and airborne at attack time
+      var selfRec = recorder.frames[idx];
+      for (var c = Math.max(0, idx - 40); c < idx; c++) {
+        var fr2 = recorder.frames[c];
+        if (fr2 && fr2.input.up) {
+          if (selfRec && (selfRec.selfState === STATE.JUMP || selfRec.selfY > 0)) jumpIn++;
+          break;
+        }
+      }
+      if (a.opponentState === STATE.ATTACK || a.opponentState === STATE.BLOCKSTUN) whiffPunishable++;
+    }
+
+    var favRange = attackCount ? rangeSum / attackCount : 100;
+    var profile = {
+      totalFrames: total,
+      attackCount: attackCount,
+      attackCadence: attackCount / (total / Engine.FPS),       // attacks per second
+      lightRatio: attackCount ? lightCount / attackCount : 0,
+      heavyRatio: attackCount ? heavyCount / attackCount : 0,
+      jumpRatio: recorder.jumps / total,
+      blockRatio: recorder.blocks / total,
+      dashRatio: recorder.dashes / total,
+      favoriteRange: favRange,
+      rangeBuckets: rangeBuckets,
+      dashJabRatio: attackCount ? dashJab / attackCount : 0,
+      jumpInRatio: attackCount ? jumpIn / attackCount : 0,
+      punishableRatio: attackCount ? whiffPunishable / attackCount : 0,
+      aggression: Math.min(1, attackCount / (total / Engine.FPS) / 2.2)
+    };
+    return profile;
+  }
+
+  // Human-readable counter-profile for the HUD:
+  // "Adapting to: Dash-Jab 42% · Jump-In 28%"
+  function profileToDisplay(profile) {
+    var habits = [];
+    var entries = [
+      ['Dash-Jab', profile.dashJabRatio],
+      ['Jump-In', profile.jumpInRatio],
+      ['Heavy-Spam', profile.heavyRatio],
+      ['Turtle', profile.blockRatio]
+    ];
+    entries.sort(function (a, b) { return b[1] - a[1]; });
+    for (var i = 0; i < Math.min(2, entries.length); i++) {
+      if (entries[i][1] > 0.05) {
+        habits.push(entries[i][0] + ' ' + Math.round(entries[i][1] * 100) + '%');
+      }
+    }
+    if (!habits.length) habits.push('Balanced ' + Math.round(profile.aggression * 100) + '%');
+    return 'Adapting to: ' + habits.join(' · ');
+  }
+
+  // ------------------------------------------------------------------ policies
+  function blankInput() {
+    return { left: false, right: false, up: false, down: false, light: false, heavy: false, dash: false };
+  }
+
+  // Round-1 sparring partner: balanced, deterministic, no training.
+  function SparringAI(seed) {
+    this.rng = Engine.makeRng(seed != null ? seed : 777);
+    this.cooldown = 0;
+    this.plan = null;
+    this.planFrame = 0;
+  }
+
+  SparringAI.prototype.step = function (self, opp) {
+    var input = blankInput();
+    if (this.cooldown > 0) this.cooldown--;
+    var dist = Math.abs(opp.x - self.x);
+    var dirToOpp = opp.x >= self.x ? 1 : -1;
+
+    // Defend sometimes when opponent attacks nearby.
+    if (opp.state === STATE.ATTACK && dist < 110 && this.rng() < 0.55) {
+      input.down = true;
+      return input;
+    }
+    // Punish whiffed heavies.
+    if (opp.state === STATE.ATTACK && opp.move === 'heavy' && opp.moveFrame > MOVES.heavy.startup + MOVES.heavy.active && dist < 100 && this.cooldown === 0) {
+      input.light = true;
+      this.cooldown = 20;
+      return input;
+    }
+    if (this.cooldown > 0) {
+      // reposition while cooling down
+      if (dist > 90) { if (dirToOpp === 1) input.right = true; else input.left = true; }
+      return input;
+    }
+    var r = this.rng();
+    if (dist > 150) {
+      if (dirToOpp === 1) input.right = true; else input.left = true;
+      if (r < 0.08) input.up = true;
+    } else if (dist > 80) {
+      if (r < 0.5) { if (dirToOpp === 1) input.right = true; else input.left = true; }
+      else if (r < 0.65) input.dash = true;
+      else if (r < 0.8) input.light = true;
+    } else {
+      if (r < 0.4) input.light = true;
+      else if (r < 0.6) input.heavy = true;
+      else if (r < 0.75) input.down = true;
+      else if (r < 0.85) { if (dirToOpp === 1) input.left = true; else input.right = true; }
+    }
+    if (input.light || input.heavy) this.cooldown = 14;
+    return input;
+  };
+
+  // The Reactive Echo Ghost. `profile` comes from analyzeHabits(); `level`
+  // (1..3) scales how strongly it punishes the learned habits.
+  function EchoGhost(profile, opts) {
+    opts = opts || {};
+    this.profile = profile;
+    this.level = opts.level || 1;
+    this.seed = opts.seed != null ? opts.seed : 4242;
+    this.rng = Engine.makeRng(this.seed);
+    this.cooldown = 0;
+    this.blockHold = 0;
+    this.punishTimer = 0;
+    this.lastOppState = STATE.IDLE;
+    this.lastOppMoveFrame = 0;
+    this.antiAirArmed = false;
+  }
+
+  EchoGhost.prototype.step = function (self, opp) {
+    var input = blankInput();
+    var p = this.profile;
+    var lvl = this.level;
+    var dist = Math.abs(opp.x - self.x);
+    var dirToOpp = opp.x >= self.x ? 1 : -1;
+    var move = function (dir) { if (dir === 1) input.right = true; else input.left = true; };
+
+    if (this.cooldown > 0) this.cooldown--;
+    if (this.blockHold > 0) this.blockHold--;
+    if (this.punishTimer > 0) this.punishTimer--;
+
+    // --- Habit punishment 1: jump-heavy players get anti-aired -------------
+    // If the player jumps often, the Echo pre-arms an anti-air heavy.
+    if (p.jumpRatio > 0.04 && opp.airborne && dist < 130 && !opp.hitConnected) {
+      if (this.rng() < 0.35 + 0.2 * lvl) {
+        input.heavy = true;
+        this.cooldown = 18;
+        return input;
+      }
+    }
+
+    // --- Habit punishment 2: dash-jab players get parried / blocked --------
+    if (p.dashJabRatio > 0.15 && opp.state === STATE.DASH && dist < 120) {
+      // Echo reads the dash and pre-blocks or parry-dashes.
+      if (this.rng() < 0.3 + 0.25 * lvl) {
+        input.dash = true; // parry stance meets the incoming jab
+        return input;
+      }
+      input.down = true;
+      this.blockHold = 10;
+      return input;
+    }
+
+    // --- Habit punishment 3: predictable attack ranges ---------------------
+    // If the player's favorite range is close, the Echo blocks at that range
+    // and whiff-punishes; if far, it dashes in behind the whiff.
+    var inFavRange = Math.abs(dist - p.favoriteRange) < 26;
+    if (opp.state === STATE.ATTACK) {
+      var m = MOVES[opp.move] || MOVES.light;
+      var recovering = opp.moveFrame >= m.startup + m.active;
+      if (recovering && dist < m.reach + 40 && this.cooldown === 0) {
+        // Whiff punish with the player's own least-used option.
+        if (p.heavyRatio > p.lightRatio) input.light = true;
+        else input.heavy = true;
+        this.cooldown = 16;
+        return input;
+      }
+      if (!recovering && dist < m.reach + 20) {
+        // Respect the strike: block chance scales with how predictable
+        // the player's offense is (high attack cadence => read more).
+        var readChance = Math.min(0.9, 0.25 + p.attackCadence * 0.18 + 0.15 * lvl);
+        if (this.rng() < readChance || this.blockHold > 0) {
+          input.down = true;
+          this.blockHold = 8;
+          return input;
+        }
+      }
+    }
+
+    // --- Spacing behavior learned from the player's habits -----------------
+    if (this.blockHold > 0) { input.down = true; return input; }
+
+    if (this.cooldown > 0) {
+      // Reposition per learned spacing: turtle players get pressured,
+      // aggressive players get spaced out.
+      if (p.blockRatio > 0.25 && dist < 90) {
+        input.heavy = p.heavyRatio <= p.lightRatio; // mix up the turtle
+        if (!input.heavy) input.light = true;
+        this.cooldown = 15;
+        return input;
+      }
+      if (dist > 110) move(dirToOpp);
+      else if (p.aggression > 0.5 && dist < 70) move(-dirToOpp); // backdash space vs aggro
+      return input;
+    }
+
+    var r = this.rng();
+    if (dist > 160) {
+      move(dirToOpp);
+      if (p.jumpInRatio > 0.2 && r < 0.1) input.up = true; // mirror jump-ins
+    } else if (dist > 90) {
+      if (inFavRange && p.attackCadence > 0.8) {
+        // Player likes to strike from here: pre-empt with a dash-in or block.
+        if (r < 0.4) input.dash = true;
+        else if (r < 0.7) input.down = true;
+        else move(dirToOpp);
+      } else if (r < 0.55) move(dirToOpp);
+      else if (r < 0.7) input.dash = true;
+      else if (r < 0.85) input.light = true;
+    } else {
+      // Close range: punish habits directly.
+      if (p.heavyRatio > 0.6 && r < 0.5) {
+        input.down = true; // heavy-spammers get blocked, then punished
+        this.blockHold = 6;
+      } else if (r < 0.35) input.light = true;
+      else if (r < 0.55) input.heavy = true;
+      else if (r < 0.7) input.down = true;
+      else if (r < 0.8) input.dash = true;
+      else move(-dirToOpp);
+      if (input.light || input.heavy) this.cooldown = Math.max(8, 16 - 3 * lvl);
+    }
+    return input;
+  };
+
+  // ------------------------------------------------------- guided demo director
+  // Deterministic AI-vs-Echo exhibition: drives BOTH sides from scripts so a
+  // judge can click once and watch a reproducible bout.
+  function GuidedDemo(seed) {
+    this.seed = seed != null ? seed : 20260214;
+    this.rng = Engine.makeRng(this.seed);
+    this.scriptFrame = 0;
+  }
+
+  // Scripted player-side input for the exhibition (deterministic pseudo-aggro).
+  GuidedDemo.prototype.playerInput = function (self, opp, frame) {
+    var input = blankInput();
+    var dist = Math.abs(opp.x - self.x);
+    var dirToOpp = opp.x >= self.x ? 1 : -1;
+    var phase = Math.floor(frame / 90) % 4;
+    if (dist > 100) {
+      if (dirToOpp === 1) input.right = true; else input.left = true;
+      if (phase === 2 && frame % 90 < 6) input.dash = true;
+    } else {
+      if (phase === 0) input.light = frame % 20 < 2;
+      else if (phase === 1) input.heavy = frame % 34 < 2;
+      else if (phase === 2) input.down = frame % 50 < 30;
+      else { input.light = frame % 16 < 2; if (frame % 48 < 4) input.up = true; }
+    }
+    return input;
+  };
+
+  return {
+    analyzeHabits: analyzeHabits,
+    profileToDisplay: profileToDisplay,
+    blankInput: blankInput,
+    SparringAI: SparringAI,
+    EchoGhost: EchoGhost,
+    GuidedDemo: GuidedDemo
+  };
+});
