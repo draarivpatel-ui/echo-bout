@@ -585,3 +585,34 @@ test('particles: cleared on nextRound', () => {
   assert.equal(s.particles.length, 0, 'particles cleared for new round');
   assert.equal(s.hitstopFrames, 0, 'hitstop cleared for new round');
 });
+
+// ---------------------------------------------------------- reset stat leak
+test('Fighter.reset() clears totalDamageDealt and attacksThrown (no stat leak)', () => {
+  const f = new Engine.Fighter(1, 100, 1);
+  f.totalDamageDealt = 42;
+  f.attacksThrown = 7;
+  f.comboCount = 3;
+  f.reset(200, -1);
+  assert.equal(f.totalDamageDealt, 0, 'totalDamageDealt cleared by reset()');
+  assert.equal(f.attacksThrown, 0, 'attacksThrown cleared by reset()');
+  assert.equal(f.comboCount, 0, 'comboCount cleared by reset()');
+  assert.equal(f.health, Engine.MAX_HEALTH);
+  assert.equal(f.x, 200);
+  assert.equal(f.facing, -1);
+});
+
+test('nextRound resets per-round fighter stats between rounds', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.p2.health = 6;
+  m.step(input({ light: true }), blank());
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd', 30);
+  assert.equal(snap.phase, 'roundEnd');
+  assert.ok(m.p1.attacksThrown > 0, 'p1 threw at least one attack this round');
+  assert.ok(m.p1.totalDamageDealt > 0, 'p1 dealt damage this round');
+  assert.ok(m.nextRound());
+  assert.equal(m.round, 2);
+  assert.equal(m.p1.attacksThrown, 0, 'p1 attacksThrown cleared for the new round');
+  assert.equal(m.p1.totalDamageDealt, 0, 'p1 totalDamageDealt cleared for the new round');
+  assert.equal(m.p2.attacksThrown, 0, 'p2 attacksThrown cleared for the new round');
+  assert.equal(m.p2.totalDamageDealt, 0, 'p2 totalDamageDealt cleared for the new round');
+});

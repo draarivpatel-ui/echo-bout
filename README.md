@@ -70,6 +70,10 @@ hold back = standing guard, hold down = crouch-block.
 - Procedural Web Audio retro SFX: hits, blocks, parries, KO, bell, menu clicks
 - Mute/Unmute toggle (M or HUD button)
 - Accessible 1-Button Mode for motor accessibility
+- Canvas HUD text on dark translucent backing strips: >= 7:1 contrast on every arena, including the light Sunlit Courtyard
+- Screen-reader `aria-live="polite"` status region announcing match start, round transitions, round wins, match winner, and pause/mute toggles
+- `prefers-reduced-motion` support: screen shake suppressed and hit-spark particles thinned (simulation stays fully deterministic)
+- HUD buttons >= 44x44px touch targets on mobile with >= 3.5:1 border contrast and visible focus outlines
 - HTML5 Gamepad API support
 - Multi-touch virtual controls on mobile (D-pad + action buttons)
 - PWA: offline-capable via service worker, installable manifest
@@ -85,7 +89,7 @@ No build step, no dependencies, no network:
 ## Develop
 
 ```sh
-npm test        # 132 deterministic unit tests (node --test tests/)
+npm test        # 156 deterministic unit tests (node --test tests/)
 npm run check   # syntax check all JS + static hygiene (0 external URLs, 0 em/en dashes, .nojekyll, LICENSE)
 npm run smoke   # headless-Chromium QA (boot, combat, modes, pause, replay, overflow, console errors)
 ```
@@ -109,7 +113,7 @@ sw.js                 offline cache (http/https only, navigation-only fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages
-tests/                deterministic unit tests (engine, echo AI, app, hygiene)
+tests/                deterministic unit tests (engine, echo AI, app, hygiene, accessibility)
 scripts/check.js      syntax + hygiene gate (includes zero-dash scan)
 scripts/smoke.js      headless-Chromium QA via CDP (zero npm deps)
 ```

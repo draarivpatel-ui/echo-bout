@@ -219,6 +219,15 @@
     }
   };
 
+  // ------------------------------------------------------------- screen reader
+  // Visually-hidden aria-live="polite" region (#sr-status in index.html)
+  // announces key game state changes. Text updates only; never touches the
+  // simulation, renderer, or input state.
+  App.prototype.announce = function (msg) {
+    var el = document.getElementById('sr-status');
+    if (el && el.textContent !== msg) el.textContent = msg;
+  };
+
   // ------------------------------------------------------------- mode setup
   App.prototype.showMenu = function () {
     this.mode = 'menu';
@@ -249,6 +258,7 @@
     this.renderer.setBanner('ROUND 1', 'Sunlit Courtyard: Sparring', 110);
     this.hideMenu();
     this.snap = this.match.snapshot();
+    this.announce('Echo Arcade match started. Round 1 on Sunlit Courtyard.');
     if (EchoAudio) EchoAudio.bell();
   };
 
@@ -266,6 +276,7 @@
     this.replayBuffer = [];
     this.hideMenu();
     this.snap = this.match.snapshot();
+    this.announce('Training Lab started. Round 1.');
     if (EchoAudio) EchoAudio.bell();
   };
 
@@ -284,6 +295,7 @@
     this.renderer.setBanner('GUIDED DEMO', 'Deterministic AI vs Echo exhibition', 110);
     this.hideMenu();
     this.snap = this.match.snapshot();
+    this.announce('Guided demo match started. Round 1.');
     if (EchoAudio) EchoAudio.bell();
   };
 
@@ -312,6 +324,7 @@
     this.appState = 'paused';
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.remove('hidden');
     this.updatePauseButton();
+    this.announce('Game paused.');
     if (EchoAudio) EchoAudio.click();
   };
 
@@ -322,6 +335,7 @@
     this.prePauseState = null;
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
     this.updatePauseButton();
+    this.announce('Game resumed.');
     if (EchoAudio) EchoAudio.click();
   };
 
@@ -423,6 +437,18 @@
       else if (ev.type === 'parry') this.renderer.setBanner('PARRY!', '', 45);
     }
 
+    // screen-reader announcements for round flow events (aria-live region)
+    for (var a = 0; a < this.snap.events.length; a++) {
+      var aev = this.snap.events[a];
+      if (aev.type === 'ready') this.announce('Ready.');
+      else if (aev.type === 'fight') this.announce('Fight!');
+      else if (aev.type === 'ko') this.announce('Knockout!');
+      else if (aev.type === 'roundEnd') {
+        this.announce(aev.winner === 1 ? 'Round over. Player 1 wins the round.' :
+          (aev.winner === 2 ? 'Round over. Player 2 wins the round.' : 'Round over. Draw.'));
+      }
+    }
+
     // screen shake on impact events (visual only, deterministic in renderer)
     for (var j = 0; j < this.snap.events.length; j++) {
       var sev = this.snap.events[j];
@@ -489,6 +515,7 @@
       this.match.nextRound();
       this.appState = 'playing';
       this.snap = this.match.snapshot();
+      this.announce('Round ' + this.match.round + '. Training reset.');
       return;
     }
     // arcade / demo: next round is against the Echo trained on the last round
@@ -505,6 +532,7 @@
     this.renderer.echoProfileText = this.echoDisplay;
     var arenaName = this.renderer.arena().name;
     this.renderer.setBanner('ROUND ' + nextRound, arenaName + (this.echoProfile ? ': Echo Ghost' : ''), 110);
+    this.announce('Round ' + nextRound + ' on ' + arenaName + '.');
     this.appState = 'playing';
     this.snap = this.match.snapshot();
     if (EchoAudio) EchoAudio.bell();
@@ -515,6 +543,9 @@
     var w = this.match.matchWinner;
     var text = w === 1 ? 'YOU WIN' : (w === 2 ? (this.mode === 'demo' ? 'ECHO WINS' : 'ECHO GHOST WINS') : 'DRAW');
     this.renderer.setBanner(text, this.echoDisplay, 100000);
+    var spoken = w === 1 ? 'You win the match.' :
+      (w === 2 ? 'The Echo ghost wins the match.' : 'The match is a draw.');
+    this.announce('Match over. ' + spoken + ' Final score ' + this.match.wins[1] + ' to ' + this.match.wins[2] + '.');
     if (this.ui.overlay) {
       this.ui.overlay.classList.remove('hidden');
       if (this.ui.overlayTitle) this.ui.overlayTitle.textContent = text;
@@ -675,9 +706,16 @@
           arena: self.renderer.arena().name,
           showBoxes: self.renderer.showBoxes,
           echoText: self.renderer.echoProfileText,
-          banner: self.renderer.banner ? self.renderer.banner.text : null
+          banner: self.renderer.banner ? self.renderer.banner.text : null,
+          reducedMotion: self.renderer.reducedMotion,
+          shakeFrames: self.renderer.shakeFrames
         };
       },
+      getSrStatus: function () {
+        var el = document.getElementById('sr-status');
+        return el ? el.textContent : null;
+      },
+      addShake: function (frames, intensity) { self.renderer.addShake(frames, intensity); },
       getOverflow: function () {
         var de = document.documentElement;
         return {
@@ -763,6 +801,7 @@
           b.textContent = 'Sound: ' + (m ? 'OFF' : 'ON');
           b.setAttribute('aria-pressed', String(m));
         }
+        app.announce(m ? 'Sound off.' : 'Sound on.');
       }
     });
     on('btn-onebutton', function () {
@@ -796,6 +835,7 @@
             b.textContent = 'Sound: ' + (m ? 'OFF' : 'ON');
             b.setAttribute('aria-pressed', String(m));
           }
+          app.announce(m ? 'Sound off.' : 'Sound on.');
         }
       }
       if (e.code === 'KeyB' && app.mode === 'training') {
@@ -805,6 +845,19 @@
       }
       if (app.appState === 'replay' && e.code !== 'KeyR') app.stopReplay();
     });
+
+    // prefers-reduced-motion: suppress screen shake and thin out hit-spark
+    // particles. Renderer-only accommodation; the deterministic simulation
+    // (physics, hitboxes, hitstop, RNG) is never affected.
+    if (global.matchMedia) {
+      var motionQuery = global.matchMedia('(prefers-reduced-motion: reduce)');
+      var applyMotionPref = function () {
+        app.renderer.setReducedMotion(motionQuery.matches);
+      };
+      applyMotionPref();
+      if (motionQuery.addEventListener) motionQuery.addEventListener('change', applyMotionPref);
+      else if (motionQuery.addListener) motionQuery.addListener(applyMotionPref);
+    }
 
     app.start();
     global.__ECHO_BOUT_APP__ = app;

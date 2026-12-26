@@ -420,6 +420,7 @@ async function main() {
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'echo-bout-chrome-'));
   const chrome = spawn(chromeBin, [
     '--headless=new',
+    '--mute-audio',
     '--remote-debugging-port=' + PORT,
     '--user-data-dir=' + profileDir,
     '--no-first-run',

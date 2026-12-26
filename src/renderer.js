@@ -58,11 +58,24 @@
     this.time = 0;
     this.shakeFrames = 0;    // screen-shake frames remaining (visual only)
     this.shakeIntensity = 0; // screen-shake magnitude in canvas px
+    this.reducedMotion = false; // prefers-reduced-motion: visual shake/sparks only
   }
+
+  // Visual-only accommodation: when set, screen shake is suppressed and
+  // hit-spark particles are drawn thinned out. The simulation (engine.js)
+  // never sees this flag, so physics, hitstop, and RNG stay bit-exact.
+  Renderer.prototype.setReducedMotion = function (on) {
+    this.reducedMotion = !!on;
+    if (this.reducedMotion) {
+      this.shakeFrames = 0;
+      this.shakeIntensity = 0;
+    }
+  };
 
   // Trigger a brief deterministic screen shake (visual only, never affects
   // the simulation). Offset derives from this.time so replays look identical.
   Renderer.prototype.addShake = function (frames, intensity) {
+    if (this.reducedMotion) return; // vestibular accommodation: zero shake
     if (frames > this.shakeFrames) {
       this.shakeFrames = frames;
       this.shakeIntensity = intensity;
@@ -106,7 +119,7 @@
 
     ctx.save();
     // Screen shake: deterministic offset from this.time, decays over frames.
-    if (this.shakeFrames > 0) {
+    if (this.shakeFrames > 0 && !this.reducedMotion) {
       var decay = this.shakeFrames / 8;
       var sx = Math.sin(this.time * 137.5) * this.shakeIntensity * decay;
       var sy = Math.cos(this.time * 91.7) * this.shakeIntensity * decay;
@@ -140,9 +153,12 @@
 
   // Hit-spark particles: bright radial bursts on hit, cool cyan on block.
   // Positions come from the deterministic engine snapshot; alpha fades with life.
+  // Reduced-motion draws every 3rd spark only (visual thinning; the engine
+  // particle array and RNG stream are never touched, so replays stay exact).
   Renderer.prototype.drawParticles = function (particles) {
     var ctx = this.ctx;
-    for (var i = 0; i < particles.length; i++) {
+    var step = this.reducedMotion ? 3 : 1;
+    for (var i = 0; i < particles.length; i += step) {
       var p = particles[i];
       var alpha = Math.max(0, p.life / p.maxLife);
       ctx.globalAlpha = alpha;
@@ -407,6 +423,29 @@
   };
 
   // ------------------------------------------------------------------ HUD
+  // All canvas HUD text sits on dark translucent backing so every label keeps
+  // >= 7:1 contrast on every arena, including the light Sunlit Courtyard sky
+  // (#f7d9a0). HUD_BACKING composites to ~rgb(40,40,42) over that sky, which
+  // measures ~14.7:1 for white text and ~9.8:1 or better for accent text.
+  var HUD_BACKING = 'rgba(12, 16, 26, 0.88)';
+  var HUD_BORDER = 'rgba(57, 230, 255, 0.35)';
+  // Warning red lifted from #ff5d73 (only ~4.9:1 on the backing) to keep the
+  // low-timer digits at >= 7:1 on the lightest arena.
+  var HUD_LOW_TIME = '#ffa3b8';
+
+  // Rounded backing pill with a crisp subtle border, used behind HUD text
+  // clusters that cannot share the full-width top strip.
+  Renderer.prototype.hudPill = function (x, y, w, h, radius) {
+    var ctx = this.ctx;
+    ctx.fillStyle = HUD_BACKING;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, radius);
+    ctx.fill();
+    ctx.strokeStyle = HUD_BORDER;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  };
+
   Renderer.prototype.drawHud = function (snap, t) {
     var ctx = this.ctx;
     var w = t.w;
@@ -414,6 +453,17 @@
     var barH = Math.max(14, t.h * 0.028);
     var y = t.h * 0.035;
     var pad = w * 0.02;
+    var pipY = y + barH + Math.max(20, t.h * 0.034);
+    var pipY2 = pipY + 14;
+
+    // Full-width backing strip behind the entire top HUD row (health bars,
+    // fighter labels, timer, round counter, round-win pips). Fighters never
+    // enter this band: they stand at 82% height and peak near 44% on a jump.
+    var stripBottom = pipY2 + 5 + 10;
+    ctx.fillStyle = HUD_BACKING;
+    ctx.fillRect(0, 0, w, stripBottom);
+    ctx.fillStyle = HUD_BORDER;
+    ctx.fillRect(0, stripBottom - 1, w, 1);
 
     function healthBar(x, health, flip, label, ghost) {
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
@@ -435,8 +485,6 @@
       this.mode === 'arcade' && this.arenaIndex > 0 ? 'ECHO GHOST' : 'P2', this.mode === 'arcade' && this.arenaIndex > 0);
 
     // round pips: P1 extends left from center, P2 extends right. Zero overlap.
-    var pipY = y + barH + Math.max(20, t.h * 0.034);
-    var pipY2 = pipY + 14;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fff';
     ctx.font = '700 ' + Math.max(12, t.h * 0.024) + 'px system-ui, sans-serif';
@@ -445,36 +493,38 @@
       // P1 pips march left from center (rightmost pip nearest the timer).
       ctx.beginPath();
       ctx.arc(w / 2 - 22 - i * 22, pipY2, 5, 0, Math.PI * 2);
-      ctx.fillStyle = i < snap.wins[1] ? '#2f6fed' : 'rgba(255,255,255,0.25)';
+      ctx.fillStyle = i < snap.wins[1] ? '#2f6fed' : 'rgba(255,255,255,0.35)';
       ctx.fill();
       // P2 pips march right from center (leftmost pip nearest the timer).
       ctx.beginPath();
       ctx.arc(w / 2 + 22 + i * 22, pipY2, 5, 0, Math.PI * 2);
-      ctx.fillStyle = i < snap.wins[2] ? '#ff5d73' : 'rgba(255,255,255,0.25)';
+      ctx.fillStyle = i < snap.wins[2] ? '#ff5d73' : 'rgba(255,255,255,0.35)';
       ctx.fill();
     }
 
     // timer
     var timeLeft = Math.max(0, Math.ceil((Engine.ROUND_TIME_FRAMES - snap.roundFrame) / Engine.FPS));
     ctx.font = '800 ' + Math.max(18, t.h * 0.04) + 'px system-ui, sans-serif';
-    ctx.fillStyle = timeLeft <= 10 ? '#ff5d73' : '#fff';
+    ctx.fillStyle = timeLeft <= 10 ? HUD_LOW_TIME : '#fff';
     ctx.fillText(String(timeLeft), w / 2, y + barH + 4);
 
-    // echo counter-profile line
+    // echo counter-profile line on its own backing pill
     if (this.echoProfileText) {
-      ctx.font = '600 ' + Math.max(11, t.h * 0.021) + 'px system-ui, sans-serif';
+      var echoFont = Math.max(11, t.h * 0.021);
+      ctx.font = '600 ' + echoFont + 'px system-ui, sans-serif';
+      var echoW = ctx.measureText(this.echoProfileText).width;
+      this.hudPill(w / 2 - echoW / 2 - 12, t.h * 0.975 - echoFont - 5, echoW + 24, echoFont + 14, 7);
       ctx.fillStyle = '#39e6ff';
       ctx.textAlign = 'center';
       ctx.fillText(this.echoProfileText, w / 2, t.h * 0.975);
     }
 
-    // training frame-data readout
+    // training frame-data readout (backing upgraded to the same HUD pill)
     if (this.mode === 'training' && this.frameData) {
       ctx.textAlign = 'left';
       ctx.font = '12px ui-monospace, monospace';
       var lines = this.frameData;
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillRect(pad, t.h * 0.16, 250, 14 * lines.length + 10);
+      this.hudPill(pad, t.h * 0.16, 250, 14 * lines.length + 10, 6);
       ctx.fillStyle = '#9fe8ff';
       for (var li = 0; li < lines.length; li++) {
         ctx.fillText(lines[li], pad + 8, t.h * 0.16 + 18 + li * 14);
@@ -488,8 +538,13 @@
     var alpha = Math.min(1, b.frames / 20);
     ctx.globalAlpha = alpha;
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    // Same dark backing as the HUD strip so banner text keeps >= 7:1
+    // contrast on the light Sunlit Courtyard sky.
+    ctx.fillStyle = HUD_BACKING;
     ctx.fillRect(0, t.h * 0.36, t.w, t.h * 0.2);
+    ctx.fillStyle = HUD_BORDER;
+    ctx.fillRect(0, t.h * 0.36, t.w, 1);
+    ctx.fillRect(0, t.h * 0.56 - 1, t.w, 1);
     ctx.fillStyle = '#fff';
     ctx.font = '900 ' + Math.max(30, t.h * 0.09) + 'px system-ui, sans-serif';
     ctx.fillText(b.text, t.w / 2, t.h * 0.47);

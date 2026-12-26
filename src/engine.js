@@ -123,6 +123,8 @@
     this.airborne = false; this.crouching = false; this.blocking = false;
     this.parryActive = false; this.dashFrame = 0;
     this.comboCount = 0;
+    this.totalDamageDealt = 0;
+    this.attacksThrown = 0;
   };
 
   Fighter.prototype.hurtbox = function () {

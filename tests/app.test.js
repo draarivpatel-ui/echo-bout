@@ -283,9 +283,9 @@ test('sw.js cache pruning is scoped to echo-bout-* caches only', () => {
     'only deletes caches prefixed with echo-bout-');
 });
 
-test('sw.js cache version is bumped to v3', () => {
+test('sw.js cache version is bumped to v4', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v3'/.test(sw), 'cache name is echo-bout-v3');
+  assert.ok(/'echo-bout-v4'/.test(sw), 'cache name is echo-bout-v4');
 });
 
 // ------------------------------------------------------------- READY banner
