@@ -283,9 +283,9 @@ test('sw.js cache pruning is scoped to echo-bout-* caches only', () => {
     'only deletes caches prefixed with echo-bout-');
 });
 
-test('sw.js cache version is bumped to v4', () => {
+test('sw.js cache version is bumped to v5', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v4'/.test(sw), 'cache name is echo-bout-v4');
+  assert.ok(/'echo-bout-v5'/.test(sw), 'cache name is echo-bout-v5');
 });
 
 // ------------------------------------------------------------- READY banner
@@ -301,6 +301,48 @@ test('app.js triggers renderer.addShake on hit/block/parry/ko events', () => {
   const rendererSrc = read('src/renderer.js');
   assert.ok(/Renderer\.prototype\.addShake\s*=\s*function/.test(rendererSrc),
     'renderer defines addShake method');
+});
+
+
+// Functional: verify camera shake actually shifts the world transform.
+// Bug fixed in v3.1: ctx.translate(sx, sy) was called BEFORE worldTransform()
+// which calls ctx.setTransform() and erased the shake offset entirely.
+test('renderer.draw applies shake translate AFTER worldTransform (v3.1 fix)', () => {
+  const rendererSrc = read('src/renderer.js');
+  const drawBody = rendererSrc.match(/Renderer\.prototype\.draw\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(drawBody, 'draw body found');
+  const body = drawBody[1];
+  const worldTxIdx = body.indexOf('this.worldTransform()');
+  const translateIdx = body.indexOf('ctx.translate(sx, sy)');
+  assert.ok(worldTxIdx !== -1, 'worldTransform() called in draw');
+  assert.ok(translateIdx !== -1, 'ctx.translate(sx, sy) called in draw');
+  assert.ok(translateIdx > worldTxIdx,
+    'ctx.translate(sx, sy) comes AFTER this.worldTransform() so setTransform cannot erase it');
+});
+
+test('renderer.draw gates shake on !reducedMotion and skips zero-offset translate', () => {
+  const rendererSrc = read('src/renderer.js');
+  const drawBody = rendererSrc.match(/Renderer\.prototype\.draw\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(drawBody, 'draw body found');
+  const body = drawBody[1];
+  assert.ok(/!this\.reducedMotion/.test(body), 'shake block gated on !reducedMotion');
+  assert.ok(/if \(sx !== 0 \|\| sy !== 0\) ctx\.translate/.test(body),
+    'translate only called when offset is nonzero');
+});
+
+test('renderer.setReducedMotion clears active shake state', () => {
+  const rendererSrc = read('src/renderer.js');
+  const m = rendererSrc.match(/Renderer\.prototype\.setReducedMotion\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'setReducedMotion body found');
+  assert.ok(/shakeFrames = 0/.test(m[1]), 'setReducedMotion clears shakeFrames');
+  assert.ok(/shakeIntensity = 0/.test(m[1]), 'setReducedMotion clears shakeIntensity');
+});
+
+test('renderer.addShake early-returns under reducedMotion', () => {
+  const rendererSrc = read('src/renderer.js');
+  const m = rendererSrc.match(/Renderer\.prototype\.addShake\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'addShake body found');
+  assert.ok(/if \(this\.reducedMotion\) return/.test(m[1]), 'addShake returns early when reducedMotion');
 });
 
 // ------------------------------------------- touch input injection (functional)

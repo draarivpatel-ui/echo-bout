@@ -89,7 +89,7 @@ No build step, no dependencies, no network:
 ## Develop
 
 ```sh
-npm test        # 156 deterministic unit tests (node --test tests/)
+npm test        # 160 deterministic unit tests (node --test tests/)
 npm run check   # syntax check all JS + static hygiene (0 external URLs, 0 em/en dashes, .nojekyll, LICENSE)
 npm run smoke   # headless-Chromium QA (boot, combat, modes, pause, replay, overflow, console errors)
 ```

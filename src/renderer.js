@@ -119,15 +119,19 @@
 
     ctx.save();
     // Screen shake: deterministic offset from this.time, decays over frames.
+    // Computed first, then applied AFTER worldTransform() so setTransform
+    // does not erase the translation.
+    var sx = 0;
+    var sy = 0;
     if (this.shakeFrames > 0 && !this.reducedMotion) {
       var decay = this.shakeFrames / 8;
-      var sx = Math.sin(this.time * 137.5) * this.shakeIntensity * decay;
-      var sy = Math.cos(this.time * 91.7) * this.shakeIntensity * decay;
-      ctx.translate(sx, sy);
+      sx = Math.sin(this.time * 137.5) * this.shakeIntensity * decay;
+      sy = Math.cos(this.time * 91.7) * this.shakeIntensity * decay;
       this.shakeFrames--;
       if (this.shakeFrames <= 0) this.shakeIntensity = 0;
     }
     this.worldTransform();
+    if (sx !== 0 || sy !== 0) ctx.translate(sx, sy);
     this.drawFarDecor(arena);
     this.drawGround(arena);
     if (snap) {
