@@ -4,6 +4,10 @@
 
 Built for **Forbidden Finds Jam 1: Fighting Games** (itch.io).
 
+Live at: https://aariv.xyz/echo-bout/
+
+Repo: https://github.com/draarivpatel-ui/echo-bout
+
 ## AI-Assistance Disclosure
 
 This is an AI-assisted entry. All game code in this repo is original and written for this jam. No third-party game code, engines, or assets are included. The simulation, AI, renderer, audio, tests, and tooling are all first-party, zero-dependency JavaScript.
