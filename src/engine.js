@@ -31,8 +31,13 @@
   var STAND_HEIGHT = 80;
   var FIGHTER_HALF_WIDTH = 17;
   var ROUND_INTRO_FRAMES = 100;   // "READY" + "FIGHT" banner
+  var READY_FRAME = 60;           // "READY" cue within intro (ROUND_INTRO_FRAMES - 40)
   var ROUND_TIME_FRAMES = 60 * 60; // 60 second rounds
   var MAX_HEALTH = 100;
+  var HITSTOP_LIGHT = 5;          // impact freeze frames on clean light hit
+  var HITSTOP_HEAVY = 8;          // impact freeze frames on clean heavy hit
+  var HITSTOP_BLOCK = 3;          // impact freeze frames on blocked strike
+  var MAX_PARTICLES = 80;         // cap on simultaneously live hit-spark particles
 
   // Frame data. startup = invulnerable whiff frames before hitbox goes active,
   // active = frames the hitbox exists, recovery = punishable whiff frames.
@@ -196,6 +201,8 @@
     this.events = [];         // per-frame event log (cleared each step)
     this.rng = makeRng(opts.seed != null ? opts.seed : 12345);
     this.timeoutWinner = null;
+    this.hitstopFrames = 0;      // impact freeze frames remaining (deterministic counter)
+    this.particles = [];         // live hit-spark particles (deterministic, seeded RNG)
   }
 
   Match.prototype.emit = function (type, data) {
@@ -207,10 +214,16 @@
   Match.prototype.step = function (in1, in2) {
     this.events = [];
     this.frame++;
-    this.roundFrame++;
     this.phaseFrame++;
 
+    // Particles animate every frame, even during hitstop, intro, and roundEnd,
+    // so impact visuals stay alive while fighter physics is frozen.
+    this.updateParticles();
+
     if (this.phase === 'intro') {
+      // roundFrame deliberately NOT incremented during intro: the round
+      // timer holds at 60 until FIGHT begins (no 59 -> 60 snap).
+      if (this.phaseFrame === READY_FRAME) this.emit('ready');
       if (this.phaseFrame >= ROUND_INTRO_FRAMES) {
         this.phase = 'fight';
         this.phaseFrame = 0;
@@ -228,6 +241,16 @@
     }
 
     // ---- fight phase ----
+    this.roundFrame++;
+
+    // Hitstop: freeze both fighters on impact for a few frames to sell
+    // weight. Pure counter, zero Math.random, fully deterministic. Particles
+    // and the frame counter keep advancing above so sparks stay alive.
+    if (this.hitstopFrames > 0) {
+      this.hitstopFrames--;
+      return this.snapshot();
+    }
+
     this.updateFighter(this.p1, in1 || {}, this.p2, in2 || {});
     this.updateFighter(this.p2, in2 || {}, this.p1, in1 || {});
     this.resolvePush();
@@ -413,6 +436,14 @@
     var m = MOVES[hb.move];
     attacker.hitConnected = true;
 
+    // Contact point: center of the hitbox/hurtbox overlap region.
+    var ox1 = Math.max(hb.x, hurt.x);
+    var oy1 = Math.max(hb.y, hurt.y);
+    var ox2 = Math.min(hb.x + hb.w, hurt.x + hurt.w);
+    var oy2 = Math.min(hb.y + hb.h, hurt.y + hurt.h);
+    var contactX = (ox1 + ox2) / 2;
+    var contactY = (oy1 + oy2) / 2;
+
     // Parry: defender in parry stance windows beats the strike entirely.
     if (defender.parryActive && defender.state === STATE.DASH) {
       // Attacker suffers extended punish recovery; defender recovers instantly.
@@ -427,6 +458,7 @@
       defender.stateFrame = 0;
       defender.parryActive = false;
       defender.dashFrame = DASH_FRAMES;
+      this.spawnParticles(contactX, contactY, 10, ['#ffe14d', '#fff3d6', '#ffffff'], 2, 5, 14, 20);
       this.lastHit = { by: defender.id, move: hb.move, blocked: false, parried: true, frame: this.frame };
       this.emit('parry', { by: defender.id, against: attacker.id, move: hb.move });
       return;
@@ -444,6 +476,9 @@
       defender.stateFrame = 0;
       defender.vx = attacker.facing * 1.8;
       attacker.totalDamageDealt += chip;
+      this.hitstopFrames = HITSTOP_BLOCK;
+      // Cool blue/cyan guard sparks.
+      this.spawnParticles(contactX, contactY, 7, ['#39e6ff', '#9fe8ff', '#ffffff'], 1.5, 4, 10, 16);
       this.lastHit = { by: attacker.id, move: hb.move, blocked: true, parried: false, frame: this.frame };
       this.emit('block', { by: attacker.id, on: defender.id, move: hb.move, chip: chip });
     } else {
@@ -456,6 +491,13 @@
       defender.crouching = false;
       attacker.totalDamageDealt += m.damage;
       attacker.comboCount++;
+      this.hitstopFrames = hb.move === 'heavy' ? HITSTOP_HEAVY : HITSTOP_LIGHT;
+      // Bright radial hit-spark burst: bigger and hotter on heavy strikes.
+      if (hb.move === 'heavy') {
+        this.spawnParticles(contactX, contactY, 12, ['#ffd23e', '#ff9f43', '#ffffff'], 2, 6, 15, 22);
+      } else {
+        this.spawnParticles(contactX, contactY, 8, ['#fff3d6', '#ffd23e', '#ffffff'], 1.5, 4.5, 12, 18);
+      }
       this.lastHit = { by: attacker.id, move: hb.move, blocked: false, parried: false, frame: this.frame, damage: m.damage };
       this.emit('hit', { by: attacker.id, on: defender.id, move: hb.move, damage: m.damage, health: defender.health });
     }
@@ -468,6 +510,44 @@
       defender.airborne = true;
       this.emit('ko', { id: defender.id, by: attacker.id });
     }
+  };
+
+  // ---------------------------------------------------- hit-spark particles
+  // Deterministic radial particle bursts spawned on hit/block/parry contact.
+  // All randomness comes from the match's seeded mulberry32 RNG, so replays
+  // and echo-ghost recordings stay bit-exact. Zero Math.random.
+  Match.prototype.spawnParticles = function (x, y, count, colors, speedMin, speedMax, lifeMin, lifeMax) {
+    for (var i = 0; i < count; i++) {
+      if (this.particles.length >= MAX_PARTICLES) break;
+      var angle = this.rng() * Math.PI * 2;
+      var speed = speedMin + this.rng() * (speedMax - speedMin);
+      var life = Math.floor(lifeMin + this.rng() * (lifeMax - lifeMin + 1));
+      this.particles.push({
+        x: x,
+        y: y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed + 1.5, // slight upward bias
+        life: life,
+        maxLife: life,
+        color: colors[Math.floor(this.rng() * colors.length)],
+        size: 1.5 + this.rng() * 2.5
+      });
+    }
+  };
+
+  Match.prototype.updateParticles = function () {
+    var alive = [];
+    for (var i = 0; i < this.particles.length; i++) {
+      var p = this.particles[i];
+      p.life--;
+      if (p.life <= 0) continue;
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy -= 0.35; // gravity pulls sparks back down
+      p.vx *= 0.96; // drag slows them out
+      alive.push(p);
+    }
+    this.particles = alive;
   };
 
   Match.prototype.checkRoundEnd = function () {
@@ -508,6 +588,8 @@
     this.phaseFrame = 0;
     this.roundFrame = 0;
     this.winner = null;
+    this.hitstopFrames = 0;
+    this.particles = [];
     this.emit('roundStart', { round: this.round });
     return true;
   };
@@ -521,6 +603,13 @@
       wins: { 1: this.wins[1], 2: this.wins[2] },
       winner: this.winner,
       matchWinner: this.matchWinner,
+      hitstopFrames: this.hitstopFrames,
+      particles: this.particles.map(function (p) {
+        return {
+          x: p.x, y: p.y, vx: p.vx, vy: p.vy,
+          life: p.life, maxLife: p.maxLife, color: p.color, size: p.size
+        };
+      }),
       p1: snapFighter(this.p1),
       p2: snapFighter(this.p2),
       lastHit: this.lastHit,
@@ -587,8 +676,13 @@
     CROUCH_HEIGHT: CROUCH_HEIGHT,
     FIGHTER_HALF_WIDTH: FIGHTER_HALF_WIDTH,
     ROUND_INTRO_FRAMES: ROUND_INTRO_FRAMES,
+    READY_FRAME: READY_FRAME,
     ROUND_TIME_FRAMES: ROUND_TIME_FRAMES,
     MAX_HEALTH: MAX_HEALTH,
+    HITSTOP_LIGHT: HITSTOP_LIGHT,
+    HITSTOP_HEAVY: HITSTOP_HEAVY,
+    HITSTOP_BLOCK: HITSTOP_BLOCK,
+    MAX_PARTICLES: MAX_PARTICLES,
     MOVES: MOVES,
     STATE: STATE,
     makeRng: makeRng,

@@ -179,3 +179,262 @@ test('app.js pollGamepad declares var self = this before set closure', () => {
   assert.ok(setIdx !== -1, 'var set = function present');
   assert.ok(selfIdx < setIdx, 'self declared before set closure');
 });
+
+// ------------------------------------------------------------- touch controls
+test('app.js defines InputManager.prototype.attachTouch', () => {
+  assert.ok(/InputManager\.prototype\.attachTouch\s*=\s*function/.test(appSrc),
+    'attachTouch method defined');
+});
+
+test('app.js attachTouch uses pointerdown/pointerup/pointercancel/pointerleave', () => {
+  const m = appSrc.match(/InputManager\.prototype\.attachTouch\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'attachTouch body found');
+  const body = m[1];
+  assert.ok(/pointerdown/.test(body), 'pointerdown listener present');
+  assert.ok(/pointerup/.test(body), 'pointerup listener present');
+  assert.ok(/pointercancel/.test(body), 'pointercancel listener present');
+  assert.ok(/pointerleave/.test(body), 'pointerleave listener present');
+});
+
+test('app.js attachTouch writes into held/justPressed (same maps as keyboard)', () => {
+  const m = appSrc.match(/InputManager\.prototype\.attachTouch\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'attachTouch body found');
+  const body = m[1];
+  assert.ok(/self\.held\[action\]\s*=\s*true/.test(body), 'sets held[action] = true on press');
+  assert.ok(/self\.justPressed\[action\]\s*=\s*true/.test(body), 'sets justPressed on edge');
+  assert.ok(/self\.held\[action\]\s*=\s*false/.test(body), 'clears held[action] on release');
+});
+
+test('app.js attachTouch tracks per-button pointerId for multi-touch', () => {
+  const m = appSrc.match(/InputManager\.prototype\.attachTouch\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'attachTouch body found');
+  assert.ok(/activePointer/.test(m[1]), 'tracks activePointer per button');
+  assert.ok(/e\.pointerId/.test(m[1]), 'uses pointerId to distinguish touches');
+});
+
+test('app.js boot wires touch controls via attachTouch', () => {
+  assert.ok(/attachTouch\(ui\.touchControls\)/.test(appSrc), 'boot calls attachTouch');
+  assert.ok(/touchControls:\s*document\.getElementById\('touch-controls'\)/.test(appSrc),
+    'ui.touchControls references #touch-controls');
+});
+
+test('app.js showMenu hides touch controls, hideMenu shows them', () => {
+  const show = appSrc.match(/App\.prototype\.showMenu\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(show && /touchControls.*classList\.add\('hidden'\)/.test(show[1]),
+    'showMenu adds hidden to touchControls');
+  const hide = appSrc.match(/App\.prototype\.hideMenu\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(hide && /touchControls.*classList\.remove\('hidden'\)/.test(hide[1]),
+    'hideMenu removes hidden from touchControls');
+});
+
+test('index.html has #touch-controls with data-action buttons', () => {
+  assert.ok(/id="touch-controls"/.test(htmlSrc), '#touch-controls exists');
+  for (const action of ['left', 'right', 'up', 'down', 'light', 'heavy', 'dash']) {
+    assert.ok(new RegExp('data-action="' + action + '"').test(htmlSrc),
+      'touch button for action: ' + action);
+  }
+});
+
+test('styles.css shows touch controls only on coarse pointer or narrow viewport', () => {
+  const css = read('styles.css');
+  assert.ok(/@media\s*\(pointer:\s*coarse\),\s*\(max-width:\s*820px\)/.test(css),
+    'media query (pointer: coarse), (max-width: 820px) present');
+  assert.ok(/#touch-controls\s*\{[^}]*display:\s*none/.test(css),
+    'touch controls hidden by default (desktop)');
+  assert.ok(/touch-action:\s*none/.test(css), 'touch-action: none on touch buttons');
+  assert.ok(/user-select:\s*none/.test(css), 'user-select: none present');
+});
+
+// ------------------------------------------------------------- round pips
+test('renderer.js drawHud separates P1 and P2 pip x coordinates (no overlap)', () => {
+  const rendererSrc = read('src/renderer.js');
+  const m = rendererSrc.match(/Renderer\.prototype\.drawHud\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'drawHud body found');
+  const body = m[1];
+  // P1 pips must use w / 2 - <offset> and P2 pips must use w / 2 + <offset>.
+  const p1Match = body.match(/w\s*\/\s*2\s*-\s*(\d+)/g);
+  const p2Match = body.match(/w\s*\/\s*2\s*\+\s*(\d+)/g);
+  assert.ok(p1Match && p1Match.length >= 1, 'P1 pips offset left of center: ' + p1Match);
+  assert.ok(p2Match && p2Match.length >= 1, 'P2 pips offset right of center: ' + p2Match);
+  // Extract the pip arc calls specifically and verify P1 uses minus, P2 uses plus.
+  const pipSection = body.match(/for\s*\(var i = 0; i < 2; i\+\+\)\s*\{([\s\S]*?)\n    \}/);
+  assert.ok(pipSection, 'pip loop found');
+  const pipBody = pipSection[1];
+  const arcs = [...pipBody.matchAll(/ctx\.arc\(([^,]+),/g)].map((a) => a[1].trim());
+  assert.ok(arcs.length >= 2, 'at least 2 pip arc calls found: ' + arcs.join(' | '));
+  const hasLeft = arcs.some((a) => /w\s*\/\s*2\s*-/.test(a));
+  const hasRight = arcs.some((a) => /w\s*\/\s*2\s*\+/.test(a));
+  assert.ok(hasLeft, 'P1 pip arcs use w/2 - offset (left of center)');
+  assert.ok(hasRight, 'P2 pip arcs use w/2 + offset (right of center)');
+});
+
+// ------------------------------------------------------------- service worker
+test('sw.js fallback serves index.html only for navigation requests', () => {
+  const sw = read('sw.js');
+  assert.ok(/event\.request\.mode\s*===\s*'navigate'/.test(sw),
+    'checks event.request.mode === navigate before HTML fallback');
+  assert.ok(/Response\.error\(\)/.test(sw),
+    'returns Response.error() for non-navigation misses');
+});
+
+test('sw.js cache pruning is scoped to echo-bout-* caches only', () => {
+  const sw = read('sw.js');
+  assert.ok(/k\.indexOf\('echo-bout-'\)\s*===\s*0/.test(sw),
+    'only deletes caches prefixed with echo-bout-');
+});
+
+test('sw.js cache version is bumped to v3', () => {
+  const sw = read('sw.js');
+  assert.ok(/'echo-bout-v3'/.test(sw), 'cache name is echo-bout-v3');
+});
+
+// ------------------------------------------------------------- READY banner
+test('app.js wires the ready event to a READY banner', () => {
+  assert.ok(/'ready'/.test(appSrc), 'ready event type referenced');
+  assert.ok(/ev\.type\s*===\s*'ready'\)\s*this\.renderer\.setBanner\('READY'/.test(appSrc),
+    'ready event triggers READY banner');
+});
+
+// ------------------------------------------------------------- screen shake
+test('app.js triggers renderer.addShake on hit/block/parry/ko events', () => {
+  assert.ok(/addShake/.test(appSrc), 'addShake called from app.js');
+  const rendererSrc = read('src/renderer.js');
+  assert.ok(/Renderer\.prototype\.addShake\s*=\s*function/.test(rendererSrc),
+    'renderer defines addShake method');
+});
+
+// ------------------------------------------- touch input injection (functional)
+// Extract the real InputManager from app.js and drive it with mock pointer
+// events to prove touch produces the same deterministic input state as keys.
+function loadInputManager() {
+  // Pull the InputManager constructor + attachTouch + consume from app.js.
+  const ctor = appSrc.match(/function InputManager\(\)\s*\{[\s\S]*?\n  \}/);
+  const attachTouch = appSrc.match(/InputManager\.prototype\.attachTouch\s*=\s*function[\s\S]*?\n  \};/);
+  const consume = appSrc.match(/InputManager\.prototype\.consume\s*=\s*function[\s\S]*?\n  \};/);
+  assert.ok(ctor && attachTouch && consume, 'InputManager parts extracted from app.js');
+  const factory = new Function(
+    ctor[0] + '\n' + attachTouch[0] + '\n' + consume[0] + '\nreturn InputManager;'
+  );
+  return factory();
+}
+
+function mockButton(action) {
+  const listeners = {};
+  const classes = new Set();
+  return {
+    getAttribute: (name) => name === 'data-action' ? action : null,
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    classList: {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      contains: (c) => classes.has(c)
+    },
+    _fire: (type, pointerId) => {
+      if (listeners[type]) listeners[type]({ pointerId, preventDefault: () => {} });
+    }
+  };
+}
+
+function mockContainer(buttons) {
+  return { querySelectorAll: () => buttons };
+}
+
+test('touch: pointerdown on light button sets held+justPressed, consume returns light', () => {
+  const IM = loadInputManager();
+  const im = new IM();
+  const lightBtn = mockButton('light');
+  im.attachTouch(mockContainer([lightBtn]));
+
+  lightBtn._fire('pointerdown', 1);
+  assert.equal(im.held.light, true, 'held.light set on pointerdown');
+  assert.equal(im.justPressed.light, true, 'justPressed.light set on edge');
+
+  const input = im.consume();
+  assert.equal(input.light, true, 'consume() returns light=true on press frame');
+  assert.equal(im.justPressed.light, undefined, 'justPressed cleared after consume');
+
+  // Next frame with button still held: light is NOT re-triggered (edge only).
+  const input2 = im.consume();
+  assert.equal(input2.light, false, 'held button does not re-trigger edge');
+
+  lightBtn._fire('pointerup', 1);
+  assert.equal(im.held.light, false, 'held.light cleared on pointerup');
+});
+
+test('touch: multi-touch holds direction + attack simultaneously', () => {
+  const IM = loadInputManager();
+  const im = new IM();
+  const leftBtn = mockButton('left');
+  const heavyBtn = mockButton('heavy');
+  im.attachTouch(mockContainer([leftBtn, heavyBtn]));
+
+  // Finger 1 holds left, finger 2 taps heavy. Both must coexist.
+  leftBtn._fire('pointerdown', 1);
+  heavyBtn._fire('pointerdown', 2);
+  assert.equal(im.held.left, true, 'left held by pointer 1');
+  assert.equal(im.held.heavy, true, 'heavy held by pointer 2');
+
+  const input = im.consume();
+  assert.equal(input.left, true, 'consume returns left=true');
+  assert.equal(input.heavy, true, 'consume returns heavy=true (multi-touch edge)');
+
+  // Releasing one finger must not affect the other.
+  heavyBtn._fire('pointerup', 2);
+  assert.equal(im.held.heavy, false, 'heavy released');
+  assert.equal(im.held.left, true, 'left still held by pointer 1');
+
+  leftBtn._fire('pointerup', 1);
+  assert.equal(im.held.left, false, 'left released');
+});
+
+test('touch: pointercancel and pointerleave both release the action', () => {
+  const IM = loadInputManager();
+  const im = new IM();
+  const dashBtn = mockButton('dash');
+  im.attachTouch(mockContainer([dashBtn]));
+
+  dashBtn._fire('pointerdown', 1);
+  assert.equal(im.held.dash, true);
+  dashBtn._fire('pointercancel', 1);
+  assert.equal(im.held.dash, false, 'pointercancel releases');
+
+  dashBtn._fire('pointerdown', 2);
+  assert.equal(im.held.dash, true);
+  dashBtn._fire('pointerleave', 2);
+  assert.equal(im.held.dash, false, 'pointerleave releases');
+});
+
+test('touch: wrong pointerId cannot release another finger\'s action', () => {
+  const IM = loadInputManager();
+  const im = new IM();
+  const upBtn = mockButton('up');
+  im.attachTouch(mockContainer([upBtn]));
+
+  upBtn._fire('pointerdown', 1);
+  assert.equal(im.held.up, true);
+  // A different pointer's pointerup must not release pointer 1's hold.
+  upBtn._fire('pointerup', 99);
+  assert.equal(im.held.up, true, 'pointer 99 cannot release pointer 1');
+  upBtn._fire('pointerup', 1);
+  assert.equal(im.held.up, false, 'pointer 1 releases its own action');
+});
+
+test('touch: consume produces identical input shape as keyboard path', () => {
+  const IM = loadInputManager();
+  const im = new IM();
+  const rightBtn = mockButton('right');
+  const downBtn = mockButton('down');
+  im.attachTouch(mockContainer([rightBtn, downBtn]));
+
+  rightBtn._fire('pointerdown', 1);
+  downBtn._fire('pointerdown', 2);
+  const input = im.consume();
+  // Same shape the engine expects: all 7 keys present as booleans.
+  for (const k of ['left', 'right', 'up', 'down', 'light', 'heavy', 'dash']) {
+    assert.equal(typeof input[k], 'boolean', k + ' is boolean');
+  }
+  assert.equal(input.right, true);
+  assert.equal(input.down, true);
+  assert.equal(input.left, false);
+  assert.equal(input.light, false);
+});

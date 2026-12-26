@@ -29,19 +29,21 @@ This is an AI-assisted entry. All game code in this repo is original and written
 
 ## Controls
 
-| Action | Keyboard | Gamepad (HTML5 Gamepad API) |
-|---|---|---|
-| Move | `A`/`D` or `←`/`→` | D-pad / left stick |
-| Jump | `W` or `↑` | D-pad up / `Y` |
-| Crouch-block (stops **all** strikes) | `S` or `↓` | D-pad down |
-| Standing guard (hold back; stops lights, **loses to heavies**) | hold away | hold away |
-| Light Strike | `J` or `Z` | `A` (button 0) |
-| Heavy Strike | `K` or `X` | `B` (button 1) |
-| Dash / Parry (parry window: first 8 frames) | `L` or `C` | `X` (button 2) |
-| Pause / Resume | `P` | - |
-| Replay / Restart | `R` | - |
-| Mute / Unmute | `M` | - |
-| Menu | `Esc` | - |
+| Action | Keyboard | Gamepad (HTML5 Gamepad API) | Touch (mobile) |
+|---|---|---|---|
+| Move | `A`/`D` or `←`/`→` | D-pad / left stick | D-pad ◀ / ▶ |
+| Jump | `W` or `↑` | D-pad up / `Y` | D-pad ▲ |
+| Crouch-block (stops **all** strikes) | `S` or `↓` | D-pad down | D-pad ▼ |
+| Standing guard (hold back; stops lights, **loses to heavies**) | hold away | hold away | hold away on D-pad |
+| Light Strike | `J` or `Z` | `A` (button 0) | `L` button |
+| Heavy Strike | `K` or `X` | `B` (button 1) | `H` button |
+| Dash / Parry (parry window: first 8 frames) | `L` or `C` | `X` (button 2) | `D` button |
+| Pause / Resume | `P` | - | HUD Pause button |
+| Replay / Restart | `R` | - | HUD Replay button |
+| Mute / Unmute | `M` | - | HUD Sound button |
+| Menu | `Esc` | - | HUD Menu button |
+
+**Touch controls** appear automatically on coarse-pointer devices and narrow viewports (under 820px). The left thumb drives a 4-way D-pad (move, jump, crouch-block); the right thumb drives Light, Heavy, and Dash buttons. Multi-touch is fully supported: hold a direction with one finger while tapping attacks with another. Touch input feeds the exact same deterministic input state as keyboard and gamepad, so replays and Echo Ghost recording work identically across all input methods.
 
 **Accessible 1-Button Mode** (toggle in the HUD): one button + direction.
 Button = light, forward+button = heavy, down+button = dash/parry, up = jump,
@@ -57,6 +59,10 @@ hold back = standing guard, hold down = crouch-block.
 
 - Deterministic 60 Hz fixed-timestep simulation, fully unit-tested headlessly
 - Reactive Echo Ghost AI trained from your own play patterns between rounds
+- Hitstop impact freeze frames (5f light / 8f heavy / 3f block) for weighty combat
+- Deterministic radial hit-spark particles: bright bursts on hit, cyan guard sparks on block
+- Screen shake on impacts, scaled by move weight
+- Arcade-style round intro: `ROUND 1` then `READY` then `FIGHT!` with the timer pinned at 60
 - Three visually distinct arenas with parallax decor and particles
 - Training Lab with live hitbox/hurtbox overlay and frame-data readout
 - Slow-mo replay in Training, one-click restart in Arcade/Demo
@@ -65,6 +71,7 @@ hold back = standing guard, hold down = crouch-block.
 - Mute/Unmute toggle (M or HUD button)
 - Accessible 1-Button Mode for motor accessibility
 - HTML5 Gamepad API support
+- Multi-touch virtual controls on mobile (D-pad + action buttons)
 - PWA: offline-capable via service worker, installable manifest
 - Zero external URLs, zero CDN dependencies, zero npm dependencies
 
@@ -78,7 +85,7 @@ No build step, no dependencies, no network:
 ## Develop
 
 ```sh
-npm test        # 101 deterministic unit tests (node --test tests/)
+npm test        # 132 deterministic unit tests (node --test tests/)
 npm run check   # syntax check all JS + static hygiene (0 external URLs, 0 em/en dashes, .nojekyll, LICENSE)
 npm run smoke   # headless-Chromium QA (boot, combat, modes, pause, replay, overflow, console errors)
 ```
@@ -91,14 +98,14 @@ tested headlessly and replay identically everywhere.
 ## Files
 
 ```
-index.html            shell + menu + controls docs + pause overlay
-styles.css            system-font only, zero external URLs
-src/engine.js         deterministic 60 Hz simulation (DOM-free)
+index.html            shell + menu + controls docs + pause overlay + touch controls
+styles.css            system-font only, zero external URLs, touch control media queries
+src/engine.js         deterministic 60 Hz simulation (DOM-free): hitstop, particles, READY cue
 src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free)
 src/audio.js          procedural Web Audio SFX (DOM-free, lazy init)
-src/renderer.js       canvas renderer: 3 arenas, fighters, HUD, hitbox overlay
-src/app.js            input (keyboard/gamepad/1-button), modes, loop, replay, pause
-sw.js                 offline cache (http/https only)
+src/renderer.js       canvas renderer: 3 arenas, fighters, HUD, hit-sparks, screen shake
+src/app.js            input (keyboard/gamepad/touch/1-button), modes, loop, replay, pause
+sw.js                 offline cache (http/https only, navigation-only fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages

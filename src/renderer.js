@@ -56,7 +56,18 @@
     this.mode = 'arcade';
     this.slowmo = false;
     this.time = 0;
+    this.shakeFrames = 0;    // screen-shake frames remaining (visual only)
+    this.shakeIntensity = 0; // screen-shake magnitude in canvas px
   }
+
+  // Trigger a brief deterministic screen shake (visual only, never affects
+  // the simulation). Offset derives from this.time so replays look identical.
+  Renderer.prototype.addShake = function (frames, intensity) {
+    if (frames > this.shakeFrames) {
+      this.shakeFrames = frames;
+      this.shakeIntensity = intensity;
+    }
+  };
 
   Renderer.prototype.setArena = function (i) {
     this.arenaIndex = ((i % ARENAS.length) + ARENAS.length) % ARENAS.length;
@@ -94,12 +105,22 @@
     ctx.restore();
 
     ctx.save();
+    // Screen shake: deterministic offset from this.time, decays over frames.
+    if (this.shakeFrames > 0) {
+      var decay = this.shakeFrames / 8;
+      var sx = Math.sin(this.time * 137.5) * this.shakeIntensity * decay;
+      var sy = Math.cos(this.time * 91.7) * this.shakeIntensity * decay;
+      ctx.translate(sx, sy);
+      this.shakeFrames--;
+      if (this.shakeFrames <= 0) this.shakeIntensity = 0;
+    }
     this.worldTransform();
     this.drawFarDecor(arena);
     this.drawGround(arena);
     if (snap) {
       this.drawFighter(snap.p2, arena, false);
       this.drawFighter(snap.p1, arena, true);
+      if (snap.particles && snap.particles.length) this.drawParticles(snap.particles);
       if (this.showBoxes) {
         this.drawBoxes(snap.p1, '#39e6ff');
         this.drawBoxes(snap.p2, '#ff5d73');
@@ -115,6 +136,23 @@
       this.banner.frames -= dtFrames || 1;
     }
     ctx.restore();
+  };
+
+  // Hit-spark particles: bright radial bursts on hit, cool cyan on block.
+  // Positions come from the deterministic engine snapshot; alpha fades with life.
+  Renderer.prototype.drawParticles = function (particles) {
+    var ctx = this.ctx;
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i];
+      var alpha = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      // world y grows up; canvas y grows down (world transform handles flip)
+      ctx.beginPath();
+      ctx.arc(p.x, -p.y, p.size * (0.4 + 0.6 * alpha), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   };
 
   Renderer.prototype.drawSky = function (arena, t) {
@@ -396,19 +434,22 @@
     healthBar(w - pad - barW, snap.p2.health, true,
       this.mode === 'arcade' && this.arenaIndex > 0 ? 'ECHO GHOST' : 'P2', this.mode === 'arcade' && this.arenaIndex > 0);
 
-    // round pips
+    // round pips: P1 extends left from center, P2 extends right. Zero overlap.
     var pipY = y + barH + Math.max(20, t.h * 0.034);
+    var pipY2 = pipY + 14;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#fff';
     ctx.font = '700 ' + Math.max(12, t.h * 0.024) + 'px system-ui, sans-serif';
     ctx.fillText('ROUND ' + snap.round, w / 2, pipY);
     for (var i = 0; i < 2; i++) {
+      // P1 pips march left from center (rightmost pip nearest the timer).
       ctx.beginPath();
-      ctx.arc(w / 2 - 14 + i * 28, pipY + 14, 5, 0, Math.PI * 2);
+      ctx.arc(w / 2 - 22 - i * 22, pipY2, 5, 0, Math.PI * 2);
       ctx.fillStyle = i < snap.wins[1] ? '#2f6fed' : 'rgba(255,255,255,0.25)';
       ctx.fill();
+      // P2 pips march right from center (leftmost pip nearest the timer).
       ctx.beginPath();
-      ctx.arc(w / 2 + 14 + i * 28 - 28, pipY + 14, 5, 0, Math.PI * 2);
+      ctx.arc(w / 2 + 22 + i * 22, pipY2, 5, 0, Math.PI * 2);
       ctx.fillStyle = i < snap.wins[2] ? '#ff5d73' : 'rgba(255,255,255,0.25)';
       ctx.fill();
     }

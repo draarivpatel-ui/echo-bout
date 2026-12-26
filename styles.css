@@ -171,8 +171,97 @@ button.big:hover, button.big:focus-visible {
 
 #overlay-sub { margin: 0; font-size: 15px; color: var(--accent); min-height: 20px; }
 
+/* ---------------------------------------------------------- touch controls
+ * Visible only on coarse-pointer / narrow viewports and only during gameplay
+ * (the .hidden class is toggled by app state). Desktop 1280x800 never matches
+ * the media query, so the overlay stays display:none there. */
+#touch-controls {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#touch-controls.hidden { display: none; }
+
+@media (pointer: coarse), (max-width: 820px) {
+  #touch-controls:not(.hidden) { display: block; }
+}
+
+#touch-dpad {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: grid;
+  grid-template-areas: ". up ." "left down right";
+  gap: 6px;
+  pointer-events: none;
+}
+
+.tc-up { grid-area: up; }
+.tc-left { grid-area: left; }
+.tc-down { grid-area: down; }
+.tc-right { grid-area: right; }
+
+#touch-actions {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.tc-btn {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2px solid rgba(57, 230, 255, 0.5);
+  background: rgba(10, 14, 35, 0.55);
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 800;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.tc-btn.tc-active {
+  background: rgba(57, 230, 255, 0.35);
+  border-color: var(--accent);
+  transform: scale(0.92);
+}
+
+.tc-action {
+  width: 62px;
+  height: 62px;
+  font-size: 18px;
+  border-color: rgba(255, 210, 62, 0.55);
+}
+
+.tc-action.tc-active {
+  background: rgba(255, 210, 62, 0.3);
+  border-color: var(--accent2);
+}
+
 @media (max-width: 480px) {
   #hud { padding: 6px 8px; }
   .hud-btn { font-size: 11px; padding: 5px 8px; }
   .screen { gap: 10px; padding: 12px; }
+  .tc-btn { width: 50px; height: 50px; font-size: 18px; }
+  .tc-action { width: 56px; height: 56px; font-size: 16px; }
+  #touch-dpad { left: 8px; bottom: 8px; gap: 4px; }
+  #touch-actions { right: 8px; bottom: 8px; gap: 8px; }
 }

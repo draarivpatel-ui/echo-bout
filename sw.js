@@ -5,7 +5,7 @@
  */
 'use strict';
 
-var CACHE = 'echo-bout-v2';
+var CACHE = 'echo-bout-v3';
 var ASSETS = [
   './',
   './index.html',
@@ -30,7 +30,8 @@ self.addEventListener('activate', function (event) {
   event.waitUntil(
     caches.keys().then(function (keys) {
       return Promise.all(keys.map(function (k) {
-        if (k !== CACHE) return caches.delete(k);
+        // Only prune our own echo-bout-* caches; never touch other apps' caches.
+        if (k.indexOf('echo-bout-') === 0 && k !== CACHE) return caches.delete(k);
       }));
     }).then(function () { return self.clients.claim(); })
   );
@@ -45,7 +46,11 @@ self.addEventListener('fetch', function (event) {
         caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
         return resp;
       }).catch(function () {
-        return caches.match('./index.html');
+        // Serve the cached HTML shell ONLY for page navigations. Non-navigation
+        // misses (scripts, styles, images) get a network error so callers see
+        // the real failure instead of an HTML MIME-type mismatch.
+        if (event.request.mode === 'navigate') return caches.match('./index.html');
+        return Response.error();
       });
     })
   );

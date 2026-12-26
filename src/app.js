@@ -72,6 +72,40 @@
     });
   };
 
+  // Attach multi-touch virtual controls. Each button maps to one action and
+  // tracks its own pointerId, so holding a direction while tapping attacks
+  // works cleanly. Writes into the same held/justPressed maps as keyboard
+  // and gamepad, so touch produces identical deterministic fighter input.
+  InputManager.prototype.attachTouch = function (container) {
+    var self = this;
+    var buttons = container.querySelectorAll('[data-action]');
+    Array.prototype.forEach.call(buttons, function (btn) {
+      var action = btn.getAttribute('data-action');
+      var activePointer = null;
+
+      function press(e) {
+        e.preventDefault();
+        if (activePointer !== null) return; // already tracking a pointer
+        activePointer = e.pointerId;
+        if (!self.held[action]) self.justPressed[action] = true;
+        self.held[action] = true;
+        btn.classList.add('tc-active');
+      }
+
+      function release(e) {
+        if (activePointer === null || e.pointerId !== activePointer) return;
+        activePointer = null;
+        self.held[action] = false;
+        btn.classList.remove('tc-active');
+      }
+
+      btn.addEventListener('pointerdown', press);
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+    });
+  };
+
   // Poll HTML5 Gamepad API. Standard mapping:
   // dpad 12-15 / axis 0 -> directions, 0 (A) -> light, 1 (B) -> heavy,
   // 2 (X) -> dash/parry, 3 (Y) -> jump. In 1-button mode A is the one button.
@@ -197,6 +231,7 @@
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
     if (this.ui.overlay) this.ui.overlay.classList.add('hidden');
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
+    if (this.ui.touchControls) this.ui.touchControls.classList.add('hidden');
   };
 
   App.prototype.startArcade = function () {
@@ -257,6 +292,7 @@
     if (this.ui.hud) this.ui.hud.classList.remove('hidden');
     if (this.ui.overlay) this.ui.overlay.classList.add('hidden');
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
+    if (this.ui.touchControls) this.ui.touchControls.classList.remove('hidden');
   };
 
   // ------------------------------------------------------------- pause
@@ -382,8 +418,23 @@
     for (var i = 0; i < this.snap.events.length; i++) {
       var ev = this.snap.events[i];
       if (ev.type === 'fight') this.renderer.setBanner('FIGHT', '', 50);
+      else if (ev.type === 'ready') this.renderer.setBanner('READY', '', 45);
       else if (ev.type === 'ko') this.renderer.setBanner('K.O.', '', 90);
       else if (ev.type === 'parry') this.renderer.setBanner('PARRY!', '', 45);
+    }
+
+    // screen shake on impact events (visual only, deterministic in renderer)
+    for (var j = 0; j < this.snap.events.length; j++) {
+      var sev = this.snap.events[j];
+      if (sev.type === 'hit') {
+        this.renderer.addShake(sev.move === 'heavy' ? 8 : 5, sev.move === 'heavy' ? 7 : 4);
+      } else if (sev.type === 'block') {
+        this.renderer.addShake(3, 2.5);
+      } else if (sev.type === 'parry') {
+        this.renderer.addShake(5, 4);
+      } else if (sev.type === 'ko') {
+        this.renderer.addShake(14, 10);
+      }
     }
   };
 
@@ -660,10 +711,15 @@
       overlay: document.getElementById('overlay'),
       overlayTitle: document.getElementById('overlay-title'),
       overlaySub: document.getElementById('overlay-sub'),
-      pauseOverlay: document.getElementById('pause-overlay')
+      pauseOverlay: document.getElementById('pause-overlay'),
+      touchControls: document.getElementById('touch-controls')
     };
     var app = new App(canvas, ui);
     app.installTestHooks();
+
+    // Multi-touch virtual controls (visible only on coarse-pointer/narrow
+    // viewports via CSS media query; hidden on menu screens by app state).
+    if (ui.touchControls) app.input.attachTouch(ui.touchControls);
 
     // Initialize audio on first user gesture (browser autoplay policy).
     var audioInit = function () {

@@ -123,14 +123,17 @@ test('light strike: deals 6 damage and 13f hitstun on clean hit', () => {
   const { snap } = stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 20);
   assert.equal(snap.p2.health, 100 - Engine.MOVES.light.damage);
   assert.equal(snap.p2.state, Engine.STATE.HITSTUN);
-  // count hitstun frames
+  assert.equal(snap.hitstopFrames, Engine.HITSTOP_LIGHT, 'hitstop armed on connect frame');
+  // Count frames spent in HITSTUN state. Hitstop freezes physics for
+  // HITSTOP_LIGHT frames (stun timer does not decrement), then hitstun runs.
+  // Total frames showing HITSTUN = hitstop + hitstun.
   let stunFrames = 1; // connect frame already shows HITSTUN
   let s = snap;
   while (s.p2.state === Engine.STATE.HITSTUN && stunFrames < 40) {
     s = m.step(blank(), blank());
     if (s.p2.state === Engine.STATE.HITSTUN) stunFrames++;
   }
-  assert.equal(stunFrames, Engine.MOVES.light.hitstun);
+  assert.equal(stunFrames, Engine.HITSTOP_LIGHT + Engine.MOVES.light.hitstun);
 });
 
 test('heavy strike: deals 14 damage with longer hitstun', () => {
@@ -202,13 +205,15 @@ test('blockstun lasts exactly the move blockstun frames', () => {
   m.step(input({ light: true }), input({ down: true }));
   const { snap } = stepUntil(m, blank(), input({ down: true }), (s) =>
     s.p2.state === Engine.STATE.BLOCKSTUN, 20);
+  assert.equal(snap.hitstopFrames, Engine.HITSTOP_BLOCK, 'block hitstop armed on connect');
+  // Total frames showing BLOCKSTUN = block hitstop + blockstun.
   let count = 1;
   let s = snap;
   while (s.p2.state === Engine.STATE.BLOCKSTUN && count < 40) {
     s = m.step(blank(), input({ down: true }));
     if (s.p2.state === Engine.STATE.BLOCKSTUN) count++;
   }
-  assert.equal(count, Engine.MOVES.light.blockstun);
+  assert.equal(count, Engine.HITSTOP_BLOCK + Engine.MOVES.light.blockstun);
 });
 
 test('parry: dash parry-window negates damage and punishes attacker', () => {
@@ -408,4 +413,175 @@ test('full AI-vs-AI bout completes without NaN and reaches matchEnd', () => {
   }
   assert.equal(m.phase, 'matchEnd', 'bout reaches a conclusion');
   assert.ok(guard < 30000);
+});
+
+// ------------------------------------------------------------------ hitstop
+test('hitstop: light hit freezes exactly HITSTOP_LIGHT frames', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), blank());
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 20);
+  assert.equal(snap.hitstopFrames, Engine.HITSTOP_LIGHT);
+  // Each subsequent step decrements hitstop by exactly 1 and freezes physics.
+  let s = snap;
+  const frozenX1 = s.p1.x;
+  const frozenX2 = s.p2.x;
+  for (let i = Engine.HITSTOP_LIGHT; i > 0; i--) {
+    s = m.step(blank(), blank());
+    assert.equal(s.hitstopFrames, i - 1, 'hitstop decrements by 1 per frame');
+    assert.equal(s.p1.x, frozenX1, 'p1 position frozen during hitstop');
+    assert.equal(s.p2.x, frozenX2, 'p2 position frozen during hitstop');
+  }
+  // Next frame resumes normal simulation.
+  s = m.step(blank(), blank());
+  assert.equal(s.hitstopFrames, 0);
+});
+
+test('hitstop: heavy hit freezes exactly HITSTOP_HEAVY frames', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ heavy: true }), blank());
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 30);
+  assert.equal(snap.hitstopFrames, Engine.HITSTOP_HEAVY);
+  let s = snap;
+  for (let i = Engine.HITSTOP_HEAVY; i > 0; i--) {
+    s = m.step(blank(), blank());
+    assert.equal(s.hitstopFrames, i - 1);
+  }
+});
+
+test('hitstop: blocked strike freezes exactly HITSTOP_BLOCK frames', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), input({ down: true }));
+  const { snap } = stepUntil(m, blank(), input({ down: true }), (s) =>
+    s.events.some((e) => e.type === 'block'), 20);
+  assert.equal(snap.hitstopFrames, Engine.HITSTOP_BLOCK);
+  let s = snap;
+  for (let i = Engine.HITSTOP_BLOCK; i > 0; i--) {
+    s = m.step(blank(), input({ down: true }));
+    assert.equal(s.hitstopFrames, i - 1);
+  }
+});
+
+test('hitstop: deterministic across identical runs (zero Math.random)', () => {
+  function run() {
+    const m = fightMatch({ p1x: 430, p2x: 490, seed: 42 });
+    const log = [];
+    m.step(input({ light: true }), blank());
+    for (let i = 0; i < 30; i++) {
+      const s = m.step(blank(), blank());
+      log.push(s.hitstopFrames + ':' + s.p1.x.toFixed(4) + ':' + s.p2.x.toFixed(4) + ':' + s.p2.state);
+    }
+    return log.join('|');
+  }
+  assert.equal(run(), run(), 'hitstop pattern is bit-identical across runs');
+});
+
+test('hitstop: engine source contains zero Math.random calls', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'engine.js'), 'utf8');
+  // Strip comments before checking so the phrase "zero Math.random" in a
+  // comment does not false-positive.
+  const codeOnly = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert.ok(!/Math\.random\s*\(/.test(codeOnly), 'engine.js never calls Math.random()');
+});
+
+// ------------------------------------------------------------- intro & timer
+test('intro: roundFrame stays pinned at 0 until FIGHT (timer holds at 60)', () => {
+  const m = new Engine.Match({});
+  // First ROUND_INTRO_FRAMES - 1 steps: still in intro, roundFrame pinned at 0.
+  for (let i = 0; i < Engine.ROUND_INTRO_FRAMES - 1; i++) {
+    const s = m.step(blank(), blank());
+    assert.equal(s.roundFrame, 0, 'roundFrame stays 0 during intro frame ' + (i + 1));
+    assert.equal(s.phase, 'intro');
+  }
+  // The ROUND_INTRO_FRAMES-th step transitions to fight with roundFrame reset.
+  const transition = m.step(blank(), blank());
+  assert.equal(transition.phase, 'fight');
+  assert.equal(transition.roundFrame, 0, 'roundFrame reset to 0 on fight transition');
+  // First full fight frame: roundFrame becomes 1.
+  const s = m.step(blank(), blank());
+  assert.equal(s.phase, 'fight');
+  assert.equal(s.roundFrame, 1);
+});
+
+test('intro: READY event fires at READY_FRAME before FIGHT', () => {
+  const m = new Engine.Match({});
+  let readyFrame = -1;
+  let fightFrame = -1;
+  for (let i = 0; i < Engine.ROUND_INTRO_FRAMES + 2; i++) {
+    const s = m.step(blank(), blank());
+    if (s.events.some((e) => e.type === 'ready') && readyFrame === -1) readyFrame = i + 1;
+    if (s.events.some((e) => e.type === 'fight') && fightFrame === -1) fightFrame = i + 1;
+  }
+  assert.equal(readyFrame, Engine.READY_FRAME, 'READY fires at frame ' + Engine.READY_FRAME);
+  assert.equal(fightFrame, Engine.ROUND_INTRO_FRAMES, 'FIGHT fires at frame ' + Engine.ROUND_INTRO_FRAMES);
+  assert.ok(readyFrame < fightFrame, 'READY precedes FIGHT');
+});
+
+// ---------------------------------------------------------- hit-spark particles
+test('particles: clean hit spawns a deterministic radial burst', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490, seed: 7 });
+  m.step(input({ light: true }), blank());
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 20);
+  assert.ok(snap.particles.length > 0, 'particles spawned on hit');
+  assert.ok(snap.particles.length <= Engine.MAX_PARTICLES, 'particle count capped');
+  for (const p of snap.particles) {
+    assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y), 'particle position finite');
+    assert.ok(p.life > 0 && p.life <= p.maxLife, 'particle life valid');
+    assert.ok(typeof p.color === 'string' && p.color.length > 0, 'particle has color');
+  }
+});
+
+test('particles: block spawns cool cyan guard sparks', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490, seed: 7 });
+  m.step(input({ light: true }), input({ down: true }));
+  const { snap } = stepUntil(m, blank(), input({ down: true }), (s) =>
+    s.events.some((e) => e.type === 'block'), 20);
+  assert.ok(snap.particles.length > 0, 'particles spawned on block');
+  const colors = snap.particles.map((p) => p.color);
+  assert.ok(colors.some((c) => c === '#39e6ff' || c === '#9fe8ff'),
+    'block sparks use cyan/blue palette: ' + colors.join(','));
+});
+
+test('particles: deterministic across identical runs', () => {
+  function run() {
+    const m = fightMatch({ p1x: 430, p2x: 490, seed: 99 });
+    m.step(input({ heavy: true }), blank());
+    const log = [];
+    for (let i = 0; i < 40; i++) {
+      const s = m.step(blank(), blank());
+      log.push(JSON.stringify(s.particles));
+    }
+    return log.join('|');
+  }
+  assert.equal(run(), run(), 'particle trajectories are bit-identical');
+});
+
+test('particles: animate during hitstop (stay alive while fighters frozen)', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490, seed: 7 });
+  m.step(input({ light: true }), blank());
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 20);
+  assert.ok(snap.particles.length > 0);
+  const firstParticle = snap.particles[0];
+  const x0 = firstParticle.x;
+  // Step one hitstop frame: fighters frozen but particles should move.
+  const s2 = m.step(blank(), blank());
+  assert.ok(s2.hitstopFrames < snap.hitstopFrames, 'hitstop decrementing');
+  if (s2.particles.length > 0) {
+    const moved = s2.particles.some((p, i) =>
+      snap.particles[i] && (p.x !== snap.particles[i].x || p.y !== snap.particles[i].y));
+    assert.ok(moved || s2.particles.length < snap.particles.length,
+      'particles animate during hitstop');
+  }
+});
+
+test('particles: cleared on nextRound', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490, seed: 7 });
+  m.p2.health = 6;
+  m.step(input({ light: true }), blank());
+  stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd', 30);
+  assert.ok(m.nextRound());
+  const s = m.snapshot();
+  assert.equal(s.particles.length, 0, 'particles cleared for new round');
+  assert.equal(s.hitstopFrames, 0, 'hitstop cleared for new round');
 });

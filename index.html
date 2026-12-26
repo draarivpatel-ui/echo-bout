@@ -26,6 +26,20 @@
     <div id="stage-wrap">
       <canvas id="game" width="960" height="540" aria-label="Echo Bout game canvas"></canvas>
 
+      <div id="touch-controls" class="hidden" aria-hidden="true">
+        <div id="touch-dpad">
+          <button type="button" class="tc-btn tc-up" data-action="up" aria-label="Jump">&#9650;</button>
+          <button type="button" class="tc-btn tc-left" data-action="left" aria-label="Move left">&#9664;</button>
+          <button type="button" class="tc-btn tc-down" data-action="down" aria-label="Crouch block">&#9660;</button>
+          <button type="button" class="tc-btn tc-right" data-action="right" aria-label="Move right">&#9654;</button>
+        </div>
+        <div id="touch-actions">
+          <button type="button" class="tc-btn tc-action" data-action="light" aria-label="Light strike">L</button>
+          <button type="button" class="tc-btn tc-action" data-action="heavy" aria-label="Heavy strike">H</button>
+          <button type="button" class="tc-btn tc-action" data-action="dash" aria-label="Dash parry">D</button>
+        </div>
+      </div>
+
       <section id="menu" class="screen">
         <h1>ECHO<span>BOUT</span></h1>
         <div class="menu-buttons">
