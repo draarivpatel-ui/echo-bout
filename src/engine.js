@@ -37,7 +37,27 @@
   var HITSTOP_LIGHT = 5;          // impact freeze frames on clean light hit
   var HITSTOP_HEAVY = 8;          // impact freeze frames on clean heavy hit
   var HITSTOP_BLOCK = 3;          // impact freeze frames on blocked strike
+  var HITSTOP_THROW = 7;          // impact freeze frames on a clean throw
+  var HITSTOP_TECH = 4;           // impact freeze frames on a throw tech
+  var HITSTOP_SPECIAL = 12;       // impact freeze frames on Echo Surge connect
   var MAX_PARTICLES = 80;         // cap on simultaneously live hit-spark particles
+  var THROW_TECH_WINDOW = 6;      // both fighters throwing within N frames tech cleanly
+  var SPECIAL_COST = 50;          // Echo Surge costs 50% of the 0-100 Echo Meter
+  var METER_MAX = 100;
+  // Echo Meter gains (deterministic integers, capped to [0, METER_MAX]).
+  var METER_HIT_LIGHT = 6;
+  var METER_HIT_HEAVY = 10;
+  var METER_HIT_THROW = 8;
+  var METER_HIT_SPECIAL = 4;
+  var METER_HIT_TAKEN = 3;        // defender builds a little meter when hit
+  var METER_BLOCK = 5;            // defender gains for blocking
+  var METER_BLOCK_CHIP = 2;       // attacker gains a little on a blocked strike
+  var METER_PARRY = 15;           // parry reward
+  var METER_WHIFF = 2;            // whiffed attack still builds a little meter
+  var METER_TECH = 5;             // both fighters gain on a throw tech
+  // Deterministic combo damage scaling: first hit full, then 0.85, 0.72,
+  // 0.60, and 0.50 minimum for every later hit in the same combo.
+  var COMBO_SCALING = [1.0, 0.85, 0.72, 0.60, 0.50];
 
   // Frame data. startup = invulnerable whiff frames before hitbox goes active,
   // active = frames the hitbox exists, recovery = punishable whiff frames.
@@ -59,6 +79,25 @@
       reach: 66, hitHeight: 40, hitBoxHeight: 26, hitBoxWidth: 38,
       moveForward: 2.0,
       height: 'low' // beats standing back-guard; only crouch-block or parry stops it
+    },
+    throw: {
+      name: 'Throw',
+      startup: 3, active: 2, recovery: 12,
+      damage: 12, chip: 0,
+      hitstun: 26, blockstun: 0,
+      reach: 44, hitHeight: 50, hitBoxHeight: 30, hitBoxWidth: 26,
+      moveForward: 0.8,
+      height: 'grab' // unblockable: beats standing guard, crouch-block and parry
+      // stance; whiffs on airborne opponents and on late (post-parry) dash frames
+    },
+    special: {
+      name: 'Echo Surge',
+      startup: 8, active: 4, recovery: 16,
+      damage: 18, chip: 4,
+      hitstun: 26, blockstun: 16,
+      reach: 78, hitHeight: 44, hitBoxHeight: 24, hitBoxWidth: 44,
+      moveForward: 3.2, // lunging signature strike
+      height: 'low' // beats standing guard; crouch-block stops it (chip 4)
     }
   };
 
@@ -110,6 +149,7 @@
     this.comboCount = 0;
     this.totalDamageDealt = 0;
     this.attacksThrown = 0;
+    this.meter = 0;             // Echo Meter, 0-100, built from attacks/blocks/parries
   }
 
   Fighter.prototype.reset = function (x, facing) {
@@ -125,6 +165,7 @@
     this.comboCount = 0;
     this.totalDamageDealt = 0;
     this.attacksThrown = 0;
+    this.meter = 0;
   };
 
   Fighter.prototype.hurtbox = function () {
@@ -184,8 +225,9 @@
   // --------------------------------------------------------------------- match
   // A Match owns two fighters and the round state machine.
   // step(p1Input, p2Input) advances exactly one frame (1/60 s).
-  // Inputs: {left,right,up,down,light,heavy,dash} booleans (edge-triggered
-  // buttons should be true only on the frame pressed; held directions may stay true).
+  // Inputs: {left,right,up,down,light,heavy,dash,throw,special} booleans
+  // (edge-triggered buttons should be true only on the frame pressed; held
+  // directions may stay true).
   function Match(opts) {
     opts = opts || {};
     this.p1 = new Fighter(1, opts.p1x != null ? opts.p1x : STAGE_WIDTH / 2 - 120, 1);
@@ -300,6 +342,8 @@
           f.state = f.airborne ? STATE.JUMP : STATE.IDLE;
           f.stateFrame = 0;
           f.blocking = false;
+          // The attacker's combo drops when the defender recovers.
+          opp.comboCount = 0;
         }
         f.x = clamp(f.x, FIGHTER_HALF_WIDTH, STAGE_WIDTH - FIGHTER_HALF_WIDTH);
         return;
@@ -310,6 +354,12 @@
         // slight forward drift on startup
         if (f.moveFrame <= m.startup) f.x += f.facing * m.moveForward;
         if (f.moveFrame >= m.startup + m.active + m.recovery) {
+          // Dedicated whiff event: fired ONLY when the attack finished its
+          // active frames without connecting (no hit, block, parry or tech).
+          if (!f.hitConnected) {
+            this.emit('whiff', { id: f.id, move: f.move });
+            f.meter = clamp(f.meter + METER_WHIFF, 0, METER_MAX);
+          }
           f.state = f.airborne ? STATE.JUMP : STATE.IDLE;
           f.stateFrame = 0;
           f.move = null; f.moveFrame = 0; f.hitConnected = false;
@@ -361,8 +411,8 @@
         f.state = STATE.JUMP;
       }
       // air attacks
-      if (input.light && f.canAct()) this.startAttack(f, 'light');
-      else if (input.heavy && f.canAct()) this.startAttack(f, 'heavy');
+      if (input.light && f.canAct()) this.startAttack(f, 'light', opp);
+      else if (input.heavy && f.canAct()) this.startAttack(f, 'heavy', opp);
       f.x = clamp(f.x, FIGHTER_HALF_WIDTH, STAGE_WIDTH - FIGHTER_HALF_WIDTH);
       return;
     }
@@ -396,16 +446,26 @@
       f.dashFrame = 0;
       f.parryActive = true;
       this.emit('dash', { id: f.id });
+    } else if (input.special && f.canAct()) {
+      // Echo Surge: only fires with a full 50% meter (startAttack verifies).
+      this.startAttack(f, 'special', opp);
+    } else if (input.throw && f.canAct()) {
+      this.startAttack(f, 'throw', opp);
     } else if (input.light && f.canAct()) {
-      this.startAttack(f, 'light');
+      this.startAttack(f, 'light', opp);
     } else if (input.heavy && f.canAct()) {
-      this.startAttack(f, 'heavy');
+      this.startAttack(f, 'heavy', opp);
     }
 
     f.x = clamp(f.x, FIGHTER_HALF_WIDTH, STAGE_WIDTH - FIGHTER_HALF_WIDTH);
   };
 
-  Match.prototype.startAttack = function (f, moveKey) {
+  Match.prototype.startAttack = function (f, moveKey, opp) {
+    if (moveKey === 'special') {
+      // Echo Surge requires 50% meter; without it the input is swallowed.
+      if (f.meter < SPECIAL_COST) return false;
+      f.meter -= SPECIAL_COST;
+    }
     f.state = STATE.ATTACK;
     f.stateFrame = 0;
     f.move = moveKey;
@@ -413,6 +473,43 @@
     f.hitConnected = false;
     f.attacksThrown++;
     this.emit('attack', { id: f.id, move: moveKey });
+    if (moveKey === 'special') this.emit('special', { id: f.id });
+    // Throw tech: if the opponent is already inside a throw that started
+    // within the last THROW_TECH_WINDOW frames, both throws tech cleanly.
+    if (moveKey === 'throw' && opp && opp.state === STATE.ATTACK &&
+        opp.move === 'throw' && opp.moveFrame <= THROW_TECH_WINDOW) {
+      this.techThrows(f, opp, (f.x + opp.x) / 2, Math.max(f.y, opp.y) + 50);
+    }
+    return true;
+  };
+
+  // Both fighters threw within the 6-frame tech gap: no damage, both
+  // reset to neutral, pushed apart, small meter reward for both.
+  Match.prototype.techThrows = function (a, b, x, y) {
+    var pair = [a, b];
+    for (var i = 0; i < pair.length; i++) {
+      var f = pair[i];
+      f.state = STATE.IDLE;
+      f.stateFrame = 0;
+      f.move = null;
+      f.moveFrame = 0;
+      f.hitConnected = true; // neither throw may connect later
+      f.parryActive = false;
+      f.comboCount = 0;
+      f.meter = clamp(f.meter + METER_TECH, 0, METER_MAX);
+    }
+    var dx = b.x - a.x;
+    var minDist = FIGHTER_HALF_WIDTH * 2 + 10;
+    if (Math.abs(dx) < minDist) {
+      var push = (minDist - Math.abs(dx)) / 2;
+      var s = dx >= 0 ? 1 : -1;
+      a.x = clamp(a.x - s * push, FIGHTER_HALF_WIDTH, STAGE_WIDTH - FIGHTER_HALF_WIDTH);
+      b.x = clamp(b.x + s * push, FIGHTER_HALF_WIDTH, STAGE_WIDTH - FIGHTER_HALF_WIDTH);
+    }
+    this.hitstopFrames = HITSTOP_TECH;
+    this.spawnParticles(x, y, 12, ['#39e6ff', '#ffffff', '#9fe8ff'], 2, 5, 12, 20);
+    this.lastHit = { by: 0, move: 'throw', blocked: false, parried: false, tech: true, frame: this.frame };
+    this.emit('throwTech', { a: a.id, b: b.id });
   };
 
   Match.prototype.resolvePush = function () {
@@ -429,6 +526,12 @@
     }
   };
 
+  // Combo damage scale for the attacker's next clean hit (0-based comboCount).
+  Match.prototype.comboScale = function (attacker) {
+    var idx = Math.min(attacker.comboCount, COMBO_SCALING.length - 1);
+    return COMBO_SCALING[idx];
+  };
+
   Match.prototype.resolveCombat = function (attacker, defender) {
     var hb = attacker.hitbox();
     if (!hb) return;
@@ -436,6 +539,13 @@
     if (!rectsOverlap(hb, hurt)) return;
 
     var m = MOVES[hb.move];
+
+    // Throws use their own resolution: unblockable grab rules + tech check.
+    if (hb.move === 'throw') {
+      this.resolveThrow(attacker, defender, hb, m);
+      return;
+    }
+
     attacker.hitConnected = true;
 
     // Contact point: center of the hitbox/hurtbox overlap region.
@@ -460,6 +570,8 @@
       defender.stateFrame = 0;
       defender.parryActive = false;
       defender.dashFrame = DASH_FRAMES;
+      defender.meter = clamp(defender.meter + METER_PARRY, 0, METER_MAX);
+      attacker.comboCount = 0;
       this.spawnParticles(contactX, contactY, 10, ['#ffe14d', '#fff3d6', '#ffffff'], 2, 5, 14, 20);
       this.lastHit = { by: defender.id, move: hb.move, blocked: false, parried: true, frame: this.frame };
       this.emit('parry', { by: defender.id, against: attacker.id, move: hb.move });
@@ -478,31 +590,103 @@
       defender.stateFrame = 0;
       defender.vx = attacker.facing * 1.8;
       attacker.totalDamageDealt += chip;
+      attacker.comboCount = 0; // blocked strikes do not continue combos
+      defender.meter = clamp(defender.meter + METER_BLOCK, 0, METER_MAX);
+      attacker.meter = clamp(attacker.meter + METER_BLOCK_CHIP, 0, METER_MAX);
       this.hitstopFrames = HITSTOP_BLOCK;
       // Cool blue/cyan guard sparks.
       this.spawnParticles(contactX, contactY, 7, ['#39e6ff', '#9fe8ff', '#ffffff'], 1.5, 4, 10, 16);
       this.lastHit = { by: attacker.id, move: hb.move, blocked: true, parried: false, frame: this.frame };
       this.emit('block', { by: attacker.id, on: defender.id, move: hb.move, chip: chip });
     } else {
-      defender.health = Math.max(0, defender.health - m.damage);
+      // Counter hit: striking an opponent during their own attack.
+      var counter = defender.state === STATE.ATTACK;
+      // Deterministic combo damage scaling: 1.0, 0.85, 0.72, 0.60, min 0.50.
+      var dmg = Math.max(1, Math.round(m.damage * this.comboScale(attacker)));
+      defender.health = Math.max(0, defender.health - dmg);
       defender.state = STATE.HITSTUN;
       defender.stunFrames = m.hitstun;
       defender.stateFrame = 0;
       defender.vx = attacker.facing * 3.4;
       defender.blocking = false;
       defender.crouching = false;
-      attacker.totalDamageDealt += m.damage;
+      defender.comboCount = 0; // the victim's own combo drops when they are hit
+      attacker.totalDamageDealt += dmg;
+      attacker.meter = clamp(attacker.meter +
+        (hb.move === 'heavy' ? METER_HIT_HEAVY :
+          (hb.move === 'special' ? METER_HIT_SPECIAL : METER_HIT_LIGHT)), 0, METER_MAX);
+      defender.meter = clamp(defender.meter + METER_HIT_TAKEN, 0, METER_MAX);
       attacker.comboCount++;
-      this.hitstopFrames = hb.move === 'heavy' ? HITSTOP_HEAVY : HITSTOP_LIGHT;
-      // Bright radial hit-spark burst: bigger and hotter on heavy strikes.
-      if (hb.move === 'heavy') {
+      this.hitstopFrames = hb.move === 'heavy' ? HITSTOP_HEAVY :
+        (hb.move === 'special' ? HITSTOP_SPECIAL : HITSTOP_LIGHT);
+      // Bright radial hit-spark burst: biggest and coolest on Echo Surge.
+      if (hb.move === 'special') {
+        this.spawnParticles(contactX, contactY, 16, ['#39e6ff', '#9fe8ff', '#ffffff'], 2.5, 7, 16, 26);
+      } else if (hb.move === 'heavy') {
         this.spawnParticles(contactX, contactY, 12, ['#ffd23e', '#ff9f43', '#ffffff'], 2, 6, 15, 22);
       } else {
         this.spawnParticles(contactX, contactY, 8, ['#fff3d6', '#ffd23e', '#ffffff'], 1.5, 4.5, 12, 18);
       }
-      this.lastHit = { by: attacker.id, move: hb.move, blocked: false, parried: false, frame: this.frame, damage: m.damage };
-      this.emit('hit', { by: attacker.id, on: defender.id, move: hb.move, damage: m.damage, health: defender.health });
+      this.lastHit = { by: attacker.id, move: hb.move, blocked: false, parried: false, frame: this.frame, damage: dmg, combo: attacker.comboCount, counter: counter };
+      this.emit('hit', { by: attacker.id, on: defender.id, move: hb.move, damage: dmg, health: defender.health, combo: attacker.comboCount, counter: counter });
+      if (counter) this.emit('counter', { by: attacker.id, on: defender.id, move: hb.move });
+      if (attacker.comboCount >= 2) this.emit('combo', { by: attacker.id, count: attacker.comboCount });
     }
+
+    if (defender.health <= 0) {
+      defender.state = STATE.KO;
+      defender.stateFrame = 0;
+      defender.vx = attacker.facing * 5;
+      defender.vy = 6;
+      defender.airborne = true;
+      this.emit('ko', { id: defender.id, by: attacker.id });
+    }
+  };
+
+  // Throw resolution: unblockable close-range command grab.
+  // - Beats standing guard, crouch-block and parry stance (the parry punish
+  //   never triggers against a throw; parry-active dashers get grabbed).
+  // - Whiffs on airborne opponents and on late (post-parry) dash
+  //   frames, which carry the defender out of grab range.
+  // - Techs cleanly when both fighters threw within THROW_TECH_WINDOW frames.
+  Match.prototype.resolveThrow = function (attacker, defender, hb, m) {
+    if (defender.airborne) return; // whiffs on airborne opponents
+    if (defender.state === STATE.DASH && !defender.parryActive) return; // late dash evades
+
+    var hurt = defender.hurtbox();
+    var ox1 = Math.max(hb.x, hurt.x);
+    var oy1 = Math.max(hb.y, hurt.y);
+    var ox2 = Math.min(hb.x + hb.w, hurt.x + hurt.w);
+    var oy2 = Math.min(hb.y + hb.h, hurt.y + hurt.h);
+    var contactX = (ox1 + ox2) / 2;
+    var contactY = (oy1 + oy2) / 2;
+
+    // Tech: the defender is also inside a throw started within the gap.
+    if (defender.state === STATE.ATTACK && defender.move === 'throw' &&
+        defender.moveFrame <= THROW_TECH_WINDOW) {
+      this.techThrows(attacker, defender, contactX, contactY);
+      return;
+    }
+
+    attacker.hitConnected = true;
+    defender.health = Math.max(0, defender.health - m.damage);
+    defender.state = STATE.HITSTUN;
+    defender.stunFrames = m.hitstun;
+    defender.stateFrame = 0;
+    defender.vx = attacker.facing * 4.2;
+    defender.blocking = false;
+    defender.crouching = false;
+    defender.parryActive = false;
+    defender.dashFrame = DASH_FRAMES;
+    defender.comboCount = 0;
+    attacker.totalDamageDealt += m.damage;
+    attacker.comboCount = 0; // throws are combo enders
+    attacker.meter = clamp(attacker.meter + METER_HIT_THROW, 0, METER_MAX);
+    defender.meter = clamp(defender.meter + METER_HIT_TAKEN, 0, METER_MAX);
+    this.hitstopFrames = HITSTOP_THROW;
+    this.spawnParticles(contactX, contactY, 10, ['#ffd23e', '#ff9f43', '#ffffff'], 2, 5, 12, 18);
+    this.lastHit = { by: attacker.id, move: 'throw', blocked: false, parried: false, frame: this.frame, damage: m.damage };
+    this.emit('throw', { by: attacker.id, on: defender.id, damage: m.damage, health: defender.health });
 
     if (defender.health <= 0) {
       defender.state = STATE.KO;
@@ -627,6 +811,7 @@
       airborne: f.airborne, crouching: f.crouching, blocking: f.blocking,
       parryActive: f.parryActive, comboCount: f.comboCount,
       attacksThrown: f.attacksThrown, totalDamageDealt: f.totalDamageDealt,
+      meter: f.meter,
       hurtbox: f.hurtbox(), hitbox: f.hitbox()
     };
   }
@@ -649,7 +834,8 @@
     this.frames.push({
       input: {
         left: !!input.left, right: !!input.right, up: !!input.up, down: !!input.down,
-        light: !!input.light, heavy: !!input.heavy, dash: !!input.dash
+        light: !!input.light, heavy: !!input.heavy, dash: !!input.dash,
+        throw: !!input.throw, special: !!input.special
       },
       selfX: self.x, oppX: opp.x, selfY: self.y, oppY: opp.y,
       selfState: self.state, oppState: opp.state,
@@ -660,6 +846,8 @@
     if (input.down) this.blocks++;
     if (input.light) this.attacks.push({ frame: this.totalFrames, move: 'light', range: Math.abs(opp.x - self.x), opponentState: opp.state });
     if (input.heavy) this.attacks.push({ frame: this.totalFrames, move: 'heavy', range: Math.abs(opp.x - self.x), opponentState: opp.state });
+    if (input.throw) this.attacks.push({ frame: this.totalFrames, move: 'throw', range: Math.abs(opp.x - self.x), opponentState: opp.state });
+    if (input.special) this.attacks.push({ frame: this.totalFrames, move: 'special', range: Math.abs(opp.x - self.x), opponentState: opp.state });
   };
 
   return {
@@ -684,7 +872,14 @@
     HITSTOP_LIGHT: HITSTOP_LIGHT,
     HITSTOP_HEAVY: HITSTOP_HEAVY,
     HITSTOP_BLOCK: HITSTOP_BLOCK,
+    HITSTOP_THROW: HITSTOP_THROW,
+    HITSTOP_TECH: HITSTOP_TECH,
+    HITSTOP_SPECIAL: HITSTOP_SPECIAL,
     MAX_PARTICLES: MAX_PARTICLES,
+    THROW_TECH_WINDOW: THROW_TECH_WINDOW,
+    SPECIAL_COST: SPECIAL_COST,
+    METER_MAX: METER_MAX,
+    COMBO_SCALING: COMBO_SCALING,
     MOVES: MOVES,
     STATE: STATE,
     makeRng: makeRng,

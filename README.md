@@ -15,16 +15,17 @@ This is an AI-assisted entry. All game code in this repo is original and written
 ## The Hook: Reactive Round Ghost
 
 - **Round 1** is a balanced sparring AI.
-- **Every round you finish**, your next opponent becomes a **Reactive Echo Ghost** trained deterministically from *your own previous round's input distribution*: attack cadence, spacing habits, jump/block ratios, dash-jab sequences, jump-ins, and favorite strike ranges.
-- The Echo **actively punishes repeated habits**: jump a lot and it anti-airs you; dash-jab on repeat and it reads the dash with parries and blocks; spam heavies and it crouch-blocks and whiff-punishes.
+- **Every round you finish**, your next opponent becomes a **Reactive Echo Ghost** trained deterministically from *your own previous round's input distribution*: attack cadence, spacing habits, jump/block ratios, dash-jab sequences, jump-ins, favorite strike ranges, throw habits, and Echo Surge habits.
+- The Echo **actively punishes repeated habits**: jump a lot and it anti-airs you; dash-jab on repeat and it reads the dash with parries and blocks; spam heavies and it crouch-blocks and whiff-punishes; spam throws and it techs or dashes out of grab range; spam Echo Surge and it crouch-blocks the low strike.
 - The HUD shows the Echo's learned counter-profile, e.g. `Adapting to: Dash-Jab 42% · Jump-In 28%`.
+- The title screen runs a **live AI-vs-AI attract-mode skirmish** behind the menu, so the game is alive in the first second. It is silent until your first input and pauses cleanly when you start a match.
 
 ## Modes
 
 | Mode | What it is |
 |---|---|
 | **Echo Arcade** | 3 escalating rounds across 3 arenas: *Sunlit Courtyard*, *Neon Dojo*, *Clockwork Rooftop*. Round 2+ is the Echo trained on your previous round. |
-| **Training Lab** | Color-coded hurtboxes (blue/red) and hitboxes (yellow), live frame-data readout (startup/active/recovery, on-block advantage), and instant **slow-mo replay** (press `R`). |
+| **Training Lab** | Color-coded hurtboxes (blue/red) and hitboxes (yellow), live frame-data readout (startup/active/recovery, true on-block advantage), and instant **slow-mo replay** (press `R`). |
 | **Guided Judge Demo** | One click runs a fully deterministic AI-vs-Echo exhibition bout. Same result every time, ideal for judges. |
 
 ## Controls
@@ -38,12 +39,14 @@ This is an AI-assisted entry. All game code in this repo is original and written
 | Light Strike | `J` or `Z` | `A` (button 0) | `L` button |
 | Heavy Strike | `K` or `X` | `B` (button 1) | `H` button |
 | Dash / Parry (parry window: first 8 frames) | `L` or `C` | `X` (button 2) | `D` button |
+| **Throw** (unblockable grab) | `E` or `U` | `LB` (button 4) | `T` button |
+| **Echo Surge** (costs 50% Echo Meter) | `Q` or `I` | `RB` (button 5) | `S` button |
 | Pause / Resume | `P` | - | HUD Pause button |
 | Replay / Restart | `R` | - | HUD Replay button |
 | Mute / Unmute | `M` | - | HUD Sound button |
 | Menu | `Esc` | - | HUD Menu button |
 
-**Touch controls** appear automatically on coarse-pointer devices and narrow viewports (under 820px). The left thumb drives a 4-way D-pad (move, jump, crouch-block); the right thumb drives Light, Heavy, and Dash buttons. Multi-touch is fully supported: hold a direction with one finger while tapping attacks with another. Touch input feeds the exact same deterministic input state as keyboard and gamepad, so replays and Echo Ghost recording work identically across all input methods.
+**Touch controls** appear automatically on coarse-pointer devices and narrow viewports (under 820px). The left thumb drives a 4-way D-pad (move, jump, crouch-block); the right thumb drives a 5-button pad: Light, Heavy, Dash on the bottom row, Throw and Echo Surge on the top row. Every target is at least 44x44px and the pad fits a 390x844 viewport with zero overflow. Multi-touch is fully supported: hold a direction with one finger while tapping attacks with another. Touch input feeds the exact same deterministic input state as keyboard and gamepad, so replays and Echo Ghost recording work identically across all input methods.
 
 **Accessible 1-Button Mode** (toggle in the HUD): one button + direction.
 Button = light, forward+button = heavy, down+button = dash/parry, up = jump,
@@ -54,29 +57,42 @@ hold back = standing guard, hold down = crouch-block.
 - **Light (high)**: stopped by any guard.
 - **Heavy (low)**: blows through standing guard; only crouch-block or a parry stops it.
 - **Parry**: dash within 8 frames of an incoming strike to negate it and put the attacker in 26 frames of punish recovery.
+- **Throw**: unblockable close-range grab. Beats standing guard, crouch-block, and parry stance (the parry punish never triggers against a throw). Whiffs on airborne opponents and on late (post-parry) dash frames. If both fighters throw within a 6-frame window, the throws **tech** cleanly: no damage, both reset to neutral.
+- **Echo Surge**: lunging low signature strike (8/4/16, 18 damage, 12f impact hitstop). Costs 50% of the Echo Meter; crouch-block stops it (4 chip), standing guard loses to it.
+
+### Echo Meter and combos
+
+- The **Echo Meter** (0-100, shown under each health bar with a 50% surge tick) builds deterministically from landing hits, blocking, parrying, and even whiffing. At 50%+ the label pulses `SURGE READY` and Echo Surge becomes available. Meter resets each round.
+- **Combo damage scaling** is deterministic: `1.0, 0.85, 0.72, 0.60`, minimum `0.50` for every later hit. The combo drops when the defender recovers, blocks, or is thrown.
+- **On-canvas callouts**: `2 HIT`, `3 HIT!`, `COUNTER!` (hitting an attacking opponent), `PARRY!`, `THROW TECH!`, and `ECHO SURGE!`, plus persistent `N HIT COMBO` counters beside each health bar.
 
 ## Features
 
 - Deterministic 60 Hz fixed-timestep simulation, fully unit-tested headlessly
-- Reactive Echo Ghost AI trained from your own play patterns between rounds
-- Hitstop impact freeze frames (5f light / 8f heavy / 3f block) for weighty combat
+- Reactive Echo Ghost AI trained from your own play patterns between rounds, now including throw and Echo Surge habits
+- Throw (unblockable command grab with a 6-frame tech window) and Echo Surge special (50% meter cost, lunging low strike, big hitstop)
+- Deterministic Echo Meter built from attacks, blocks, and parries
+- Deterministic combo damage scaling with on-canvas combo counters and event callouts
+- Hitstop impact freeze frames (5f light / 8f heavy / 12f surge / 7f throw / 3f block) for weighty combat
 - Deterministic radial hit-spark particles: bright bursts on hit, cyan guard sparks on block
+- Stylized layered martial-arts fighters: gi torso with belt and lapels, articulated limbs, headband ribbons trailing from position history, crescent strike smears on active frames, Echo Ghost cyan aura with afterimages, ground dust on dash/land, and victory/KO poses
+- Live attract-mode AI skirmish behind the title overlay (silent until first input)
 - Screen shake on impacts, scaled by move weight
 - Arcade-style round intro: `ROUND 1` then `READY` then `FIGHT!` with the timer pinned at 60
 - Three visually distinct arenas with parallax decor and particles
-- Training Lab with live hitbox/hurtbox overlay and frame-data readout
+- Training Lab with live hitbox/hurtbox overlay and true frame-data readout (Light `-2f`, Heavy `-8f` on block at first active frame)
 - Slow-mo replay in Training, one-click restart in Arcade/Demo
 - Pause/Resume with overlay (P or Escape), Restart, and Menu buttons
-- Procedural Web Audio retro SFX: hits, blocks, parries, KO, bell, menu clicks
+- Procedural Web Audio retro SFX with a deterministic seeded PRNG (mulberry32, zero Math.random): hits, blocks, parries, whiffs (only on true whiffs), throws, techs, surges, combos, KO, bell, menu clicks
 - Mute/Unmute toggle (M or HUD button)
 - Accessible 1-Button Mode for motor accessibility
 - Canvas HUD text on dark translucent backing strips: >= 7:1 contrast on every arena, including the light Sunlit Courtyard
-- Screen-reader `aria-live="polite"` status region announcing match start, round transitions, round wins, match winner, and pause/mute toggles
-- `prefers-reduced-motion` support: screen shake suppressed and hit-spark particles thinned (simulation stays fully deterministic)
-- HUD buttons >= 44x44px touch targets on mobile with >= 3.5:1 border contrast and visible focus outlines
-- HTML5 Gamepad API support
-- Multi-touch virtual controls on mobile (D-pad + action buttons)
-- PWA: offline-capable via service worker, installable manifest
+- Screen-reader `aria-live="polite"` status region announcing match start, round transitions, round wins, match winner, throw techs, surges, and pause/mute toggles
+- `prefers-reduced-motion` support: screen shake suppressed, hit-spark particles and dust thinned, ribbon flutter and callout rise stilled (simulation stays fully deterministic)
+- HUD buttons and all 9 touch controls >= 44x44px on mobile with >= 3.5:1 border contrast and visible focus outlines
+- HTML5 Gamepad API support (including LB throw / RB surge)
+- Multi-touch virtual controls on mobile (D-pad + 5-button action pad)
+- PWA: offline-capable via service worker (`echo-bout-v6` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
 - Zero external URLs, zero CDN dependencies, zero npm dependencies
 
 ## Run It
@@ -89,10 +105,13 @@ No build step, no dependencies, no network:
 ## Develop
 
 ```sh
-npm test        # 160 deterministic unit tests (node --test tests/)
+npm test        # 208 deterministic unit tests (node --test tests/)
 npm run check   # syntax check all JS + static hygiene (0 external URLs, 0 em/en dashes, .nojekyll, LICENSE)
-npm run smoke   # headless-Chromium QA (boot, combat, modes, pause, replay, overflow, console errors)
+npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge, frame data, modes, pause, replay, touch targets, overflow, console errors)
+npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
+
+Test breakdown: `tests/engine.test.js` 77, `tests/app.test.js` 69, `tests/echo.test.js` 27, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run
@@ -104,12 +123,12 @@ tested headlessly and replay identically everywhere.
 ```
 index.html            shell + menu + controls docs + pause overlay + touch controls
 styles.css            system-font only, zero external URLs, touch control media queries
-src/engine.js         deterministic 60 Hz simulation (DOM-free): hitstop, particles, READY cue
-src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free)
-src/audio.js          procedural Web Audio SFX (DOM-free, lazy init)
-src/renderer.js       canvas renderer: 3 arenas, fighters, HUD, hit-sparks, screen shake
-src/app.js            input (keyboard/gamepad/touch/1-button), modes, loop, replay, pause
-sw.js                 offline cache (http/https only, navigation-only fallback)
+src/engine.js         deterministic 60 Hz simulation (DOM-free): hitstop, particles, throw/surge/meter/combo
+src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free), throw/surge adaptation
+src/audio.js          procedural Web Audio SFX (seeded mulberry32 noise, lazy init)
+src/renderer.js       canvas renderer: 3 arenas, layered fighters, HUD + Echo Meter, callouts, FX
+src/app.js            input (keyboard/gamepad/touch/1-button), modes, attract mode, loop, replay, pause
+sw.js                 offline cache echo-bout-v6 (http/https only, navigation-only fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages

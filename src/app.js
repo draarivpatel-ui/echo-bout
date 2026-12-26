@@ -33,7 +33,9 @@
     KeyS: 'down', ArrowDown: 'down',
     KeyJ: 'light', KeyZ: 'light',
     KeyK: 'heavy', KeyX: 'heavy',
-    KeyL: 'dash', KeyC: 'dash'
+    KeyL: 'dash', KeyC: 'dash',
+    KeyE: 'throw', KeyU: 'throw',
+    KeyQ: 'special', KeyI: 'special'
   };
   var ONE_BUTTON_KEYS = { Space: true, KeyJ: true, KeyZ: true, Enter: true };
 
@@ -108,7 +110,8 @@
 
   // Poll HTML5 Gamepad API. Standard mapping:
   // dpad 12-15 / axis 0 -> directions, 0 (A) -> light, 1 (B) -> heavy,
-  // 2 (X) -> dash/parry, 3 (Y) -> jump. In 1-button mode A is the one button.
+  // 2 (X) -> dash/parry, 3 (Y) -> jump, 4 (LB) -> throw, 5 (RB) -> special.
+  // In 1-button mode A is the one button.
   InputManager.prototype.pollGamepad = function () {
     if (!global.navigator || !navigator.getGamepads) return;
     var self = this;
@@ -136,6 +139,8 @@
         set('heavy', b[1] && b[1].pressed);
         set('dash', b[2] && b[2].pressed);
         set('up', (b[3] && b[3].pressed) || (b[12] && b[12].pressed) || ay < -0.6);
+        set('throw', b[4] && b[4].pressed);
+        set('special', b[5] && b[5].pressed);
       }
     }
   };
@@ -145,7 +150,7 @@
     var input = {
       left: !!this.held.left, right: !!this.held.right,
       up: !!this.held.up, down: !!this.held.down,
-      light: false, heavy: false, dash: false
+      light: false, heavy: false, dash: false, throw: false, special: false
     };
     if (this.oneButton) {
       // Accessible 1-button + direction scheme:
@@ -164,6 +169,8 @@
       input.light = !!this.justPressed.light;
       input.heavy = !!this.justPressed.heavy;
       input.dash = !!this.justPressed.dash;
+      input.throw = !!this.justPressed.throw;
+      input.special = !!this.justPressed.special;
     }
     this.justPressed = {};
     return input;
@@ -197,6 +204,14 @@
     this.demoRecorder = null;
     this.paused = false;
     this.prePauseState = null;   // appState to restore on resume
+    // Attract mode: a live AI-vs-AI skirmish simulated behind the title
+    // overlay. Zero audio (no playEventSounds on this path) until the
+    // player starts a match, which pauses it; returning to the menu
+    // resets it fresh.
+    this.attractMatch = null;
+    this.attractAI1 = null;
+    this.attractAI2 = null;
+    this.attractActive = false;
     this._boundFrame = this.frame.bind(this);
   }
 
@@ -228,6 +243,45 @@
     if (el && el.textContent !== msg) el.textContent = msg;
   };
 
+  // ------------------------------------------------------------- attract mode
+  // Live AI-vs-AI skirmish on the canvas behind the title overlay: immediately
+  // alive in the first second, zero audio until a user gesture, paused when a
+  // match starts and reset fresh whenever the menu is shown.
+  App.prototype.startAttract = function () {
+    this.attractMatch = new Engine.Match({ roundsToWin: 99, seed: 90210 });
+    this.attractAI1 = new EchoAI.SparringAI(5150);
+    this.attractAI2 = new EchoAI.SparringAI(6160);
+    this.attractActive = true;
+    this.renderer.mode = 'arcade';
+    this.renderer.setArena(1); // Neon Dojo: dark sky keeps the title readable
+    this.renderer.echoProfileText = '';
+    this.snap = this.attractMatch.snapshot();
+  };
+
+  App.prototype.stopAttract = function () {
+    this.attractActive = false;
+  };
+
+  // Advance the attract skirmish by n frames (deterministic; also used by
+  // headless tests). Handles round transitions internally.
+  App.prototype.stepAttract = function (n) {
+    if (!this.attractActive || !this.attractMatch) return;
+    for (var i = 0; i < n; i++) {
+      var m = this.attractMatch;
+      if (m.phase === 'roundEnd' || m.phase === 'matchEnd') {
+        if (m.phase === 'matchEnd' || m.round >= 3) {
+          this.startAttract(); // fresh skirmish after a full bout
+          return;
+        }
+        m.nextRound();
+        this.renderer.setArena(m.round - 1);
+        continue;
+      }
+      m.step(this.attractAI1.step(m.p1, m.p2), this.attractAI2.step(m.p2, m.p1));
+    }
+    this.snap = this.attractMatch.snapshot();
+  };
+
   // ------------------------------------------------------------- mode setup
   App.prototype.showMenu = function () {
     this.mode = 'menu';
@@ -241,12 +295,14 @@
     if (this.ui.overlay) this.ui.overlay.classList.add('hidden');
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
     if (this.ui.touchControls) this.ui.touchControls.classList.add('hidden');
+    this.startAttract();
   };
 
   App.prototype.startArcade = function () {
     this.mode = 'arcade';
     this.appState = 'playing';
     this.paused = false;
+    this.stopAttract();
     this.match = new Engine.Match({ roundsToWin: 99, seed: 1000 });
     this.ai = new EchoAI.SparringAI(777);
     this.recorder = new Engine.RoundRecorder(1);
@@ -266,6 +322,7 @@
     this.mode = 'training';
     this.appState = 'playing';
     this.paused = false;
+    this.stopAttract();
     this.match = new Engine.Match({ roundsToWin: 99, seed: 2000 });
     this.ai = new EchoAI.SparringAI(31337);
     this.renderer.mode = 'training';
@@ -284,6 +341,7 @@
     this.mode = 'demo';
     this.appState = 'playing';
     this.paused = false;
+    this.stopAttract();
     this.match = new Engine.Match({ roundsToWin: 99, seed: 20260214 });
     this.demo = new EchoAI.GuidedDemo(20260214);
     this.ai = new EchoAI.SparringAI(777);
@@ -369,6 +427,10 @@
   };
 
   App.prototype.stepSimulation = function () {
+    // Attract mode: live AI-vs-AI skirmish behind the title overlay.
+    // Deliberately no playEventSounds on this path: zero audio until the
+    // player starts a match (browser autoplay policy also gates AudioContext).
+    if (this.mode === 'menu') return this.stepAttract(1);
     if (!this.match || this.appState === 'menu' || this.paused) return;
 
     if (this.appState === 'replay') {
@@ -434,7 +496,23 @@
       if (ev.type === 'fight') this.renderer.setBanner('FIGHT', '', 50);
       else if (ev.type === 'ready') this.renderer.setBanner('READY', '', 45);
       else if (ev.type === 'ko') this.renderer.setBanner('K.O.', '', 90);
-      else if (ev.type === 'parry') this.renderer.setBanner('PARRY!', '', 45);
+    }
+
+    // on-canvas event callouts: combo milestones, COUNTER!, PARRY!,
+    // THROW TECH! and ECHO SURGE!
+    for (var c = 0; c < this.snap.events.length; c++) {
+      var cev = this.snap.events[c];
+      if (cev.type === 'combo') {
+        this.renderer.addCallout(cev.count + ' HIT' + (cev.count >= 3 ? '!' : ''), '#ffd23e', 45);
+      } else if (cev.type === 'counter') {
+        this.renderer.addCallout('COUNTER!', '#ffd23e', 50);
+      } else if (cev.type === 'parry') {
+        this.renderer.addCallout('PARRY!', '#ffe14d', 50);
+      } else if (cev.type === 'throwTech') {
+        this.renderer.addCallout('THROW TECH!', '#9fe8ff', 60);
+      } else if (cev.type === 'special') {
+        this.renderer.addCallout('ECHO SURGE!', '#39e6ff', 55);
+      }
     }
 
     // screen-reader announcements for round flow events (aria-live region)
@@ -443,6 +521,8 @@
       if (aev.type === 'ready') this.announce('Ready.');
       else if (aev.type === 'fight') this.announce('Fight!');
       else if (aev.type === 'ko') this.announce('Knockout!');
+      else if (aev.type === 'throwTech') this.announce('Throw tech!');
+      else if (aev.type === 'special') this.announce('Echo Surge!');
       else if (aev.type === 'roundEnd') {
         this.announce(aev.winner === 1 ? 'Round over. Player 1 wins the round.' :
           (aev.winner === 2 ? 'Round over. Player 2 wins the round.' : 'Round over. Draw.'));
@@ -453,11 +533,17 @@
     for (var j = 0; j < this.snap.events.length; j++) {
       var sev = this.snap.events[j];
       if (sev.type === 'hit') {
-        this.renderer.addShake(sev.move === 'heavy' ? 8 : 5, sev.move === 'heavy' ? 7 : 4);
+        this.renderer.addShake(
+          sev.move === 'heavy' ? 8 : (sev.move === 'special' ? 10 : 5),
+          sev.move === 'heavy' ? 7 : (sev.move === 'special' ? 8 : 4));
       } else if (sev.type === 'block') {
         this.renderer.addShake(3, 2.5);
       } else if (sev.type === 'parry') {
         this.renderer.addShake(5, 4);
+      } else if (sev.type === 'throw') {
+        this.renderer.addShake(6, 5);
+      } else if (sev.type === 'throwTech') {
+        this.renderer.addShake(4, 3);
       } else if (sev.type === 'ko') {
         this.renderer.addShake(14, 10);
       }
@@ -470,19 +556,29 @@
       var ev = this.snap.events[i];
       try {
         if (ev.type === 'hit') {
-          if (ev.move === 'heavy') EchoAudio.heavyHit();
+          if (ev.move === 'heavy' || ev.move === 'special') EchoAudio.heavyHit();
           else EchoAudio.hit();
         } else if (ev.type === 'block') {
           EchoAudio.block();
         } else if (ev.type === 'parry') {
           EchoAudio.parry();
+        } else if (ev.type === 'whiff') {
+          // P1-2 fix: whiff audio plays ONLY on the dedicated whiff event
+          // (attack finished active frames without connecting), never on
+          // attack startup, so connected hits stay crisp with no doubling.
+          EchoAudio.whiff();
+        } else if (ev.type === 'throw') {
+          EchoAudio.throw();
+        } else if (ev.type === 'throwTech') {
+          EchoAudio.tech();
+        } else if (ev.type === 'special') {
+          EchoAudio.special();
+        } else if (ev.type === 'combo') {
+          EchoAudio.combo();
         } else if (ev.type === 'ko') {
           EchoAudio.ko();
         } else if (ev.type === 'fight') {
           EchoAudio.bell();
-        } else if (ev.type === 'attack') {
-          // whiff sound only if the attack doesn't connect
-          EchoAudio.whiff();
         }
       } catch (e) { /* audio must never break the game */ }
     }
@@ -559,7 +655,7 @@
     var s = this.snap;
     if (!s) return;
     function describe(f, label) {
-      var lines = [label + '  state=' + f.state + ' hp=' + f.health];
+      var lines = [label + '  state=' + f.state + ' hp=' + f.health + ' meter=' + f.meter];
       if (f.state === Engine.STATE.ATTACK && f.move) {
         var m = Engine.MOVES[f.move];
         var phase = f.moveFrame < m.startup ? 'startup' :
@@ -567,8 +663,15 @@
         lines.push('  ' + f.move + ' f' + f.moveFrame + ' [' + phase + '] ' +
           m.startup + '/' + m.active + '/' + m.recovery +
           ' dmg=' + m.damage + ' reach=' + m.reach);
-        var onBlock = m.startup + m.active - f.moveFrame - m.blockstun;
-        lines.push('  on-block ' + (onBlock >= 0 ? '+' : '') + (-onBlock) + 'f (neg = punishable)');
+        if (f.move === 'throw') {
+          lines.push('  on-block n/a (unblockable command grab)');
+        } else {
+          // P1-1 fix: true on-block advantage = defender blockstun minus the
+          // attacker's remaining full move (startup + active + recovery).
+          // Light shows -2f and Heavy shows -8f at their first active frame.
+          var onBlock = m.blockstun - (m.startup + m.active + m.recovery - f.moveFrame);
+          lines.push('  on-block ' + (onBlock >= 0 ? '+' : '') + onBlock + 'f (neg = punishable)');
+        }
       } else if (f.state === Engine.STATE.HITSTUN || f.state === Engine.STATE.BLOCKSTUN) {
         lines.push('  stun ' + f.stateFrame + 'f');
       }
@@ -716,6 +819,27 @@
         return el ? el.textContent : null;
       },
       addShake: function (frames, intensity) { self.renderer.addShake(frames, intensity); },
+      // Attract mode hooks (headless verification of the live menu skirmish).
+      getAttractInfo: function () {
+        return {
+          active: self.attractActive,
+          frame: self.attractMatch ? self.attractMatch.frame : 0,
+          phase: self.attractMatch ? self.attractMatch.phase : null,
+          round: self.attractMatch ? self.attractMatch.round : 0
+        };
+      },
+      stepAttract: function (n) { self.stepAttract(n); return self.snap; },
+      // Deterministic state injection for headless combat verification.
+      debugSetPositions: function (x1, x2) {
+        if (!self.match) return;
+        self.match.p1.x = x1; self.match.p1.vx = 0;
+        self.match.p2.x = x2; self.match.p2.vx = 0;
+      },
+      debugSetMeter: function (id, value) {
+        if (!self.match) return;
+        var f = id === 1 ? self.match.p1 : self.match.p2;
+        f.meter = Math.max(0, Math.min(Engine.METER_MAX, value));
+      },
       getOverflow: function () {
         var de = document.documentElement;
         return {

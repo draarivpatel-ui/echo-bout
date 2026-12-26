@@ -616,3 +616,340 @@ test('nextRound resets per-round fighter stats between rounds', () => {
   assert.equal(m.p2.attacksThrown, 0, 'p2 attacksThrown cleared for the new round');
   assert.equal(m.p2.totalDamageDealt, 0, 'p2 totalDamageDealt cleared for the new round');
 });
+
+// ===================================================== v4: whiff events (P1-2)
+function collectEvents(m, in1, in2, frames) {
+  const out = [];
+  for (let i = 0; i < frames; i++) {
+    const s = m.step(typeof in1 === 'function' ? in1(i) : in1, typeof in2 === 'function' ? in2(i) : in2);
+    for (const e of s.events) out.push(e);
+  }
+  return out;
+}
+
+test('whiff: a missed light strike emits exactly one whiff event at move end', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  m.step(input({ light: true }), blank());
+  const startFrame = m.frame;
+  const events = collectEvents(m, blank(), blank(), 30);
+  const whiffs = events.filter((e) => e.type === 'whiff');
+  assert.equal(whiffs.length, 1, 'exactly one whiff event');
+  assert.equal(whiffs[0].move, 'light');
+  assert.equal(whiffs[0].id, 1);
+  // whiff fires on the frame the move ends (startup + active + recovery)
+  const L = Engine.MOVES.light;
+  assert.equal(whiffs[0].frame, startFrame + L.startup + L.active + L.recovery,
+    'whiff fires exactly when the move finishes');
+  assert.ok(!events.some((e) => e.type === 'hit' || e.type === 'block'), 'no contact events');
+});
+
+test('whiff: a connected light hit emits hit and ZERO whiff events', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), blank());
+  const events = collectEvents(m, blank(), blank(), 40);
+  assert.ok(events.some((e) => e.type === 'hit'), 'hit event fired');
+  assert.equal(events.filter((e) => e.type === 'whiff').length, 0, 'zero whiff events on a clean hit');
+});
+
+test('whiff: a blocked strike emits block and ZERO whiff events', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), input({ down: true }));
+  const events = collectEvents(m, blank(), input({ down: true }), 40);
+  assert.ok(events.some((e) => e.type === 'block'), 'block event fired');
+  assert.equal(events.filter((e) => e.type === 'whiff').length, 0, 'zero whiff events on a block');
+});
+
+test('whiff: a parried strike emits parry and ZERO whiff events', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), input({ dash: true }));
+  const events = collectEvents(m, blank(), blank(), 40);
+  assert.ok(events.some((e) => e.type === 'parry'), 'parry event fired');
+  assert.equal(events.filter((e) => e.type === 'whiff').length, 0, 'zero whiff events on a parry');
+});
+
+test('whiff: a missed heavy emits one whiff; whiff builds a little meter', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  m.step(input({ heavy: true }), blank());
+  const events = collectEvents(m, blank(), blank(), 45);
+  assert.equal(events.filter((e) => e.type === 'whiff').length, 1);
+  assert.ok(m.p1.meter > 0, 'whiffed attack built meter: ' + m.p1.meter);
+});
+
+// ============================================================= v4: throw
+test('throw: beats crouch-block (unblockable command grab)', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  m.step(input({ throw: true }), input({ down: true }));
+  const events = collectEvents(m, blank(), input({ down: true }), 25);
+  assert.ok(events.some((e) => e.type === 'throw'), 'throw event fired');
+  assert.ok(!events.some((e) => e.type === 'block'), 'no block event vs a throw');
+  assert.equal(m.p2.health, 100 - Engine.MOVES.throw.damage);
+});
+
+test('throw: beats standing back-guard', () => {
+  const m = fightMatch({ p1x: 430, p2x: 480 });
+  m.step(input({ throw: true }), input({ right: true })); // p2 holds away = guard
+  const events = collectEvents(m, blank(), input({ right: true }), 25);
+  assert.ok(events.some((e) => e.type === 'throw'), 'throw connected through standing guard');
+  assert.equal(m.p2.health, 100 - Engine.MOVES.throw.damage);
+});
+
+test('throw: beats parry stance (parry punish never triggers vs a throw)', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  m.step(input({ throw: true }), input({ dash: true })); // p2 parry-dashes
+  const events = collectEvents(m, blank(), blank(), 25);
+  assert.ok(!events.some((e) => e.type === 'parry'), 'no parry event against a throw');
+  assert.ok(events.some((e) => e.type === 'throw'), 'parry-active dasher gets grabbed');
+  assert.equal(m.p2.health, 100 - Engine.MOVES.throw.damage);
+});
+
+test('throw: whiffs on airborne opponents', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  m.p2.airborne = true; m.p2.y = 40; m.p2.state = Engine.STATE.JUMP;
+  m.step(input({ throw: true }), blank());
+  const events = collectEvents(m, blank(), blank(), 25);
+  assert.ok(!events.some((e) => e.type === 'throw'), 'no throw contact vs airborne');
+  assert.equal(m.p2.health, 100, 'no damage');
+  assert.ok(events.some((e) => e.type === 'whiff' && e.move === 'throw'), 'throw whiff event fired');
+});
+
+test('throw: whiffs on late (post-parry) dash frames', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  m.step(blank(), input({ dash: true })); // p2 dashes on frame 0
+  for (let i = 0; i < 6; i++) m.step(blank(), blank()); // dash frame 6
+  m.step(input({ throw: true }), blank()); // p1 throws; p2 dash frame 7
+  // p1's active frames (moveFrame 3-4) land on p2's dash frames 10-11,
+  // past the 8-frame parry window: the late dash carries p2 out of the grab.
+  const events = collectEvents(m, blank(), blank(), 25);
+  assert.ok(!events.some((e) => e.type === 'throw'), 'late dash evades the grab');
+  assert.equal(m.p2.health, 100);
+  assert.ok(events.some((e) => e.type === 'whiff' && e.move === 'throw'), 'throw whiff event fired');
+});
+
+test('throw: both fighters throwing on the same frame tech cleanly', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  const s0 = m.step(input({ throw: true }), input({ throw: true }));
+  const events = s0.events.concat(collectEvents(m, blank(), blank(), 25));
+  assert.ok(events.some((e) => e.type === 'throwTech'), 'throwTech event fired');
+  assert.ok(!events.some((e) => e.type === 'throw'), 'no throw damage on a tech');
+  assert.equal(m.p1.health, 100);
+  assert.equal(m.p2.health, 100);
+  assert.notEqual(m.p1.state, Engine.STATE.ATTACK, 'both throws cancelled');
+  assert.notEqual(m.p2.state, Engine.STATE.ATTACK, 'both throws cancelled');
+});
+
+test('throw: tech window is 6 frames (7 frames apart does not tech)', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  m.step(input({ throw: true }), blank()); // p1 throws on frame 0
+  for (let i = 0; i < 7; i++) m.step(blank(), blank());
+  m.step(blank(), input({ throw: true })); // p2 throws 7 frames later
+  const events = collectEvents(m, blank(), blank(), 25);
+  assert.ok(!events.some((e) => e.type === 'throwTech'), 'no tech outside the 6-frame window');
+});
+
+test('throw: tech within the window when the second throw starts', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  m.step(input({ throw: true }), blank()); // p1 throws on frame 0
+  m.step(blank(), blank());                 // frame 1
+  const s2 = m.step(blank(), input({ throw: true })); // p2 throws 2 frames later
+  const events = s2.events.concat(collectEvents(m, blank(), blank(), 25));
+  assert.ok(events.some((e) => e.type === 'throwTech'), 'tech fired inside the window');
+  assert.equal(m.p1.health, 100);
+  assert.equal(m.p2.health, 100);
+});
+
+// ======================================================= v4: Echo Surge special
+test('special: costs exactly 50 meter and emits attack + special events', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  m.p1.meter = 60;
+  const s = m.step(input({ special: true }), blank());
+  assert.equal(m.p1.meter, 10, '50 meter deducted');
+  assert.equal(m.p1.state, Engine.STATE.ATTACK);
+  assert.equal(m.p1.move, 'special');
+  assert.ok(s.events.some((e) => e.type === 'attack' && e.move === 'special'));
+  assert.ok(s.events.some((e) => e.type === 'special'), 'special event fired');
+});
+
+test('special: cannot fire without 50 meter', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  m.p1.meter = 49;
+  const s = m.step(input({ special: true }), blank());
+  assert.equal(m.p1.state, Engine.STATE.IDLE, 'no attack without meter');
+  assert.equal(m.p1.meter, 49, 'meter untouched');
+  assert.ok(!s.events.some((e) => e.type === 'attack'));
+});
+
+test('special: clean hit deals 18 with big hitstop and a hit event', () => {
+  const m = fightMatch({ p1x: 430, p2x: 500 });
+  m.p1.meter = 100;
+  m.step(input({ special: true }), blank());
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 30);
+  assert.equal(snap.p2.health, 100 - Engine.MOVES.special.damage);
+  assert.equal(snap.hitstopFrames, Engine.HITSTOP_SPECIAL, 'big impact hitstop');
+  assert.ok(snap.events.some((e) => e.type === 'hit' && e.move === 'special'));
+});
+
+test('special: low strike beats standing guard but crouch-block stops it (chip 4)', () => {
+  // standing guard loses
+  const m1 = fightMatch({ p1x: 430, p2x: 480 });
+  m1.p1.meter = 100;
+  m1.step(input({ special: true }), input({ right: true }));
+  const r1 = stepUntil(m1, blank(), input({ right: true }), (s) =>
+    s.events.some((e) => e.type === 'hit' || e.type === 'block'), 30);
+  assert.ok(r1.snap.events.some((e) => e.type === 'hit'), 'special blows through standing guard');
+
+  // crouch-block stops it with chip
+  const m2 = fightMatch({ p1x: 430, p2x: 480 });
+  m2.p1.meter = 100;
+  m2.step(input({ special: true }), input({ down: true }));
+  const r2 = stepUntil(m2, blank(), input({ down: true }), (s) =>
+    s.events.some((e) => e.type === 'hit' || e.type === 'block'), 30);
+  assert.ok(r2.snap.events.some((e) => e.type === 'block'), 'crouch-block stops the special');
+  assert.equal(r2.snap.p2.health, 100 - Engine.MOVES.special.chip);
+});
+
+test('special: lunges forward during startup (moveForward drift)', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  m.p1.meter = 100;
+  const x0 = m.p1.x;
+  m.step(input({ special: true }), blank());
+  for (let i = 0; i < Engine.MOVES.special.startup; i++) m.step(blank(), blank());
+  assert.ok(m.p1.x - x0 > Engine.MOVES.light.moveForward * Engine.MOVES.light.startup,
+    'special lunges farther than a light strike: ' + (m.p1.x - x0).toFixed(1));
+});
+
+// ============================================================ v4: Echo Meter
+test('meter: builds from hits, blocks and parries; capped at 100', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  assert.equal(m.p1.meter, 0);
+  m.step(input({ light: true }), blank());
+  stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 20);
+  assert.ok(m.p1.meter >= 6, 'attacker gained meter on hit: ' + m.p1.meter);
+  assert.ok(m.p2.meter >= 3, 'defender gained meter when hit: ' + m.p2.meter);
+
+  const m2 = fightMatch({ p1x: 430, p2x: 490 });
+  m2.step(input({ light: true }), input({ down: true }));
+  stepUntil(m2, blank(), input({ down: true }), (s) => s.events.some((e) => e.type === 'block'), 20);
+  assert.ok(m2.p2.meter >= 5, 'blocker gained meter: ' + m2.p2.meter);
+
+  const m3 = fightMatch({ p1x: 430, p2x: 490 });
+  m3.step(input({ light: true }), input({ dash: true }));
+  stepUntil(m3, blank(), blank(), (s) => s.events.some((e) => e.type === 'parry'), 20);
+  assert.ok(m3.p2.meter >= 15, 'parry reward: ' + m3.p2.meter);
+
+  m3.p2.meter = 99;
+  m3.step(input({ light: true }), input({ dash: true }));
+  stepUntil(m3, blank(), blank(), (s) => s.events.some((e) => e.type === 'parry'), 20);
+  assert.ok(m3.p2.meter <= 100, 'meter capped at 100: ' + m3.p2.meter);
+});
+
+test('meter: resets between rounds', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.p1.meter = 80;
+  m.p2.health = 6;
+  m.step(input({ light: true }), blank());
+  stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd', 30);
+  assert.ok(m.nextRound());
+  assert.equal(m.p1.meter, 0, 'meter reset for the new round');
+});
+
+test('meter: snapshot exposes meter for the HUD', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.p1.meter = 42;
+  const s = m.snapshot();
+  assert.equal(s.p1.meter, 42);
+  assert.equal(s.p2.meter, 0);
+});
+
+// ===================================================== v4: combo damage scaling
+test('combo scaling: exact curve 1.0, 0.85, 0.72, 0.60, min 0.50', () => {
+  assert.deepEqual(Engine.COMBO_SCALING, [1.0, 0.85, 0.72, 0.60, 0.50]);
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  const scales = [];
+  for (let n = 0; n < 7; n++) {
+    m.p1.comboCount = n;
+    scales.push(m.comboScale(m.p1));
+  }
+  assert.deepEqual(scales, [1.0, 0.85, 0.72, 0.60, 0.50, 0.50, 0.50], 'min 0.50 beyond the 5th hit');
+});
+
+test('combo scaling: second consecutive hit deals scaled damage and emits combo event', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), blank());
+  stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 20);
+  const afterFirst = m.p2.health;
+  assert.equal(afterFirst, 94, 'first hit full damage (6)');
+  assert.equal(m.p1.comboCount, 1);
+  // Set up a true combo: defender still stunned and in range, no hitstop.
+  m.hitstopFrames = 0;
+  m.p2.state = Engine.STATE.HITSTUN;
+  m.p2.stunFrames = 60;
+  m.p2.vx = 0;
+  m.p2.x = m.p1.x + 50;
+  m.p1.state = Engine.STATE.IDLE;
+  m.p1.move = null; m.p1.moveFrame = 0;
+  m.step(input({ light: true }), blank());
+  const events = collectEvents(m, blank(), blank(), 20);
+  assert.ok(events.some((e) => e.type === 'hit'), 'second hit landed');
+  assert.ok(events.some((e) => e.type === 'combo' && e.count === 2), 'combo event with count 2');
+  const secondDmg = afterFirst - m.p2.health;
+  assert.equal(secondDmg, Math.round(Engine.MOVES.light.damage * 0.85), 'second hit scaled 0.85: ' + secondDmg);
+});
+
+test('combo scaling: combo drops when the defender recovers or blocks', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), blank());
+  stepUntil(m, blank(), blank(), (s) => s.p2.health < 100, 20);
+  assert.equal(m.p1.comboCount, 1);
+  // run out the hitstun: defender recovers -> attacker combo resets
+  collectEvents(m, blank(), blank(), 40);
+  assert.equal(m.p1.comboCount, 0, 'combo dropped after defender recovered');
+
+  const m2 = fightMatch({ p1x: 430, p2x: 490 });
+  m2.p1.comboCount = 3;
+  m2.step(input({ light: true }), input({ down: true }));
+  stepUntil(m2, blank(), input({ down: true }), (s) => s.events.some((e) => e.type === 'block'), 20);
+  assert.equal(m2.p1.comboCount, 0, 'blocked strike drops the combo');
+});
+
+// ======================================================== v4: counter hits
+test('counter: hitting an attacking opponent emits a counter event', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  // p2 starts a heavy (long startup); p1 lights into the startup
+  m.step(blank(), input({ heavy: true }));
+  m.step(input({ light: true }), blank());
+  const events = collectEvents(m, blank(), blank(), 20);
+  assert.ok(events.some((e) => e.type === 'hit'), 'counter hit landed');
+  assert.ok(events.some((e) => e.type === 'counter'), 'counter event fired');
+  const hit = events.find((e) => e.type === 'hit');
+  assert.equal(hit.counter, true, 'hit event flagged as counter');
+});
+
+test('counter: hitting a non-attacking opponent is not a counter', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490 });
+  m.step(input({ light: true }), blank());
+  const events = collectEvents(m, blank(), blank(), 20);
+  assert.ok(events.some((e) => e.type === 'hit'));
+  assert.ok(!events.some((e) => e.type === 'counter'), 'no counter event vs idle opponent');
+});
+
+// ===================================================== v4: determinism with new moves
+test('determinism: throw/special/meter/combo sequences are bit-identical across runs', () => {
+  function run() {
+    const m = fightMatch({ p1x: 430, p2x: 490, seed: 42 });
+    m.p1.meter = 100; m.p2.meter = 100;
+    const log = [];
+    const script = [
+      input({ special: true }), input({ throw: true }), input({ light: true }),
+      input({ heavy: true }), input({ light: true }), input({ throw: true })
+    ];
+    for (let i = 0; i < 120; i++) {
+      const in1 = script[i % script.length];
+      const in2 = i % 17 === 0 ? input({ down: true }) : (i % 23 === 0 ? input({ throw: true }) : blank());
+      const s = m.step(in1, in2);
+      log.push(JSON.stringify([s.p1.x, s.p1.health, s.p1.meter, s.p1.comboCount,
+        s.p2.x, s.p2.health, s.p2.meter, s.p2.state, s.hitstopFrames]));
+    }
+    return log.join('|');
+  }
+  assert.equal(run(), run(), 'full v4 move set is deterministic');
+});

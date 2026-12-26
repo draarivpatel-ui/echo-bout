@@ -38,12 +38,28 @@
 
   function now() { return ctx ? ctx.currentTime : 0; }
 
-  // White noise buffer for percussive sounds.
+  // Deterministic seeded PRNG (mulberry32) for noise buffers: the same call
+  // sequence always produces bit-identical noise, so audio is reproducible
+  // across runs. Zero Math.random anywhere in this file.
+  function mulberry32(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  var noiseSeed = 0x9E3779B9;
+
+  // White noise buffer for percussive sounds (deterministic per call index).
   function noiseBuffer(duration) {
     var len = Math.floor(ctx.sampleRate * duration);
     var buf = ctx.createBuffer(1, len, ctx.sampleRate);
     var data = buf.getChannelData(0);
-    for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    noiseSeed = (noiseSeed + 0x6D2B79F5) | 0;
+    var rng = mulberry32(noiseSeed);
+    for (var i = 0; i < len; i++) data[i] = rng() * 2 - 1;
     return buf;
   }
 
@@ -114,7 +130,35 @@
     ko: function () {
       if (!tryInit()) return;
       playTone(120, 0.5, 'sawtooth', 0.6, 30);
+      playTone(60, 0.6, 'sawtooth', 0.45, 25);
       playNoise(0.4, 400, 0.5, 'lowpass');
+    },
+    throw: function () {
+      if (!tryInit()) return;
+      // grab whoosh into a heavy body thud
+      playNoise(0.1, 900, 0.25, 'bandpass');
+      playTone(220, 0.09, 'triangle', 0.3, 110);
+      playNoise(0.08, 300, 0.35, 'lowpass');
+    },
+    tech: function () {
+      if (!tryInit()) return;
+      // clean metallic clink of two grabs cancelling out
+      playTone(1600, 0.05, 'square', 0.2, 2400);
+      playTone(2400, 0.07, 'square', 0.15, 1200);
+      playNoise(0.04, 4000, 0.15, 'highpass');
+    },
+    special: function () {
+      if (!tryInit()) return;
+      // rising Echo Surge charge into a deep impact boom
+      playTone(200, 0.22, 'sawtooth', 0.3, 900);
+      playTone(90, 0.25, 'sawtooth', 0.5, 40);
+      playNoise(0.22, 500, 0.5, 'lowpass');
+    },
+    combo: function () {
+      if (!tryInit()) return;
+      // bright two-note ping for combo milestones
+      playTone(880, 0.07, 'square', 0.18);
+      playTone(1320, 0.09, 'square', 0.15);
     },
     bell: function () {
       if (!tryInit()) return;

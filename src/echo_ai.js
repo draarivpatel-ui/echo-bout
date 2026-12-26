@@ -24,13 +24,17 @@
     var attacks = recorder.attacks;
     var attackCount = attacks.length;
 
-    var lightCount = 0, heavyCount = 0, rangeSum = 0;
+    var lightCount = 0, heavyCount = 0, throwCount = 0, specialCount = 0, rangeSum = 0;
     var dashJab = 0, jumpIn = 0, whiffPunishable = 0;
     var rangeBuckets = { close: 0, mid: 0, far: 0 };
 
     for (var i = 0; i < attackCount; i++) {
       var a = attacks[i];
-      if (a.move === 'light') lightCount++; else heavyCount++;
+      if (a.move === 'light') lightCount++;
+      else if (a.move === 'heavy') heavyCount++;
+      else if (a.move === 'throw') throwCount++;
+      else if (a.move === 'special') specialCount++;
+      else heavyCount++;
       rangeSum += a.range;
       if (a.range < 70) rangeBuckets.close++;
       else if (a.range < 130) rangeBuckets.mid++;
@@ -62,6 +66,8 @@
       attackCadence: attackCount / (total / Engine.FPS),       // attacks per second
       lightRatio: attackCount ? lightCount / attackCount : 0,
       heavyRatio: attackCount ? heavyCount / attackCount : 0,
+      throwRatio: attackCount ? throwCount / attackCount : 0,
+      specialRatio: attackCount ? specialCount / attackCount : 0,
       jumpRatio: recorder.jumps / total,
       blockRatio: recorder.blocks / total,
       dashRatio: recorder.dashes / total,
@@ -83,7 +89,9 @@
       ['Dash-Jab', profile.dashJabRatio],
       ['Jump-In', profile.jumpInRatio],
       ['Heavy-Spam', profile.heavyRatio],
-      ['Turtle', profile.blockRatio]
+      ['Turtle', profile.blockRatio],
+      ['Throw-Spam', profile.throwRatio || 0],
+      ['Surge-Spam', profile.specialRatio || 0]
     ];
     entries.sort(function (a, b) { return b[1] - a[1]; });
     for (var i = 0; i < Math.min(2, entries.length); i++) {
@@ -97,7 +105,7 @@
 
   // ------------------------------------------------------------------ policies
   function blankInput() {
-    return { left: false, right: false, up: false, down: false, light: false, heavy: false, dash: false };
+    return { left: false, right: false, up: false, down: false, light: false, heavy: false, dash: false, throw: false, special: false };
   }
 
   // Round-1 sparring partner: balanced, deterministic, no training.
@@ -137,14 +145,17 @@
     } else if (dist > 80) {
       if (r < 0.5) { if (dirToOpp === 1) input.right = true; else input.left = true; }
       else if (r < 0.65) input.dash = true;
-      else if (r < 0.8) input.light = true;
+      else if (r < 0.78) input.light = true;
+      else if ((self.meter || 0) >= Engine.SPECIAL_COST && r < 0.9) input.special = true;
     } else {
-      if (r < 0.4) input.light = true;
-      else if (r < 0.6) input.heavy = true;
-      else if (r < 0.75) input.down = true;
+      if (r < 0.35) input.light = true;
+      else if (r < 0.52) input.heavy = true;
+      else if (r < 0.64) input.throw = true;
+      else if (r < 0.76) input.down = true;
       else if (r < 0.85) { if (dirToOpp === 1) input.left = true; else input.right = true; }
+      else if ((self.meter || 0) >= Engine.SPECIAL_COST) input.special = true;
     }
-    if (input.light || input.heavy) this.cooldown = 14;
+    if (input.light || input.heavy || input.throw || input.special) this.cooldown = 14;
     return input;
   };
 
@@ -193,6 +204,26 @@
         input.dash = true; // parry stance meets the incoming jab
         return input;
       }
+      input.down = true;
+      this.blockHold = 10;
+      return input;
+    }
+
+    // --- Habit punishment 2b: throw-spam players get teched or dashed away -
+    // Throws whiff on dashing opponents, so the Echo either dashes out of
+    // grab range or throws back to tech the grab cleanly.
+    if ((p.throwRatio || 0) > 0.15 && opp.state === STATE.ATTACK && opp.move === 'throw' && dist < 80) {
+      if (this.rng() < 0.35 + 0.2 * lvl) {
+        input.throw = true; // tech attempt: both threw inside the gap
+        return input;
+      }
+      input.dash = true; // dash carries the Echo out of grab range
+      return input;
+    }
+
+    // --- Habit punishment 2c: surge-spam players get crouch-blocked --------
+    // Echo Surge is a low strike: crouch-block stops it (chip only).
+    if ((p.specialRatio || 0) > 0.08 && opp.state === STATE.ATTACK && opp.move === 'special') {
       input.down = true;
       this.blockHold = 10;
       return input;
@@ -253,18 +284,21 @@
         else move(dirToOpp);
       } else if (r < 0.55) move(dirToOpp);
       else if (r < 0.7) input.dash = true;
-      else if (r < 0.85) input.light = true;
+      else if (r < 0.82) input.light = true;
+      else if ((self.meter || 0) >= Engine.SPECIAL_COST && r < 0.92) input.special = true;
     } else {
       // Close range: punish habits directly.
       if (p.heavyRatio > 0.6 && r < 0.5) {
         input.down = true; // heavy-spammers get blocked, then punished
         this.blockHold = 6;
-      } else if (r < 0.35) input.light = true;
-      else if (r < 0.55) input.heavy = true;
-      else if (r < 0.7) input.down = true;
-      else if (r < 0.8) input.dash = true;
+      } else if (r < 0.32) input.light = true;
+      else if (r < 0.5) input.heavy = true;
+      else if (r < 0.62) input.throw = true;
+      else if (r < 0.74) input.down = true;
+      else if (r < 0.84) input.dash = true;
+      else if ((self.meter || 0) >= Engine.SPECIAL_COST) input.special = true;
       else move(-dirToOpp);
-      if (input.light || input.heavy) this.cooldown = Math.max(8, 16 - 3 * lvl);
+      if (input.light || input.heavy || input.throw || input.special) this.cooldown = Math.max(8, 16 - 3 * lvl);
     }
     return input;
   };
@@ -288,8 +322,9 @@
       if (dirToOpp === 1) input.right = true; else input.left = true;
       if (phase === 2 && frame % 90 < 6) input.dash = true;
     } else {
+      if ((self.meter || 0) >= Engine.SPECIAL_COST && frame % 150 < 2) input.special = true;
       if (phase === 0) input.light = frame % 20 < 2;
-      else if (phase === 1) input.heavy = frame % 34 < 2;
+      else if (phase === 1) { input.heavy = frame % 34 < 2; if (frame % 70 < 2) input.throw = true; }
       else if (phase === 2) input.down = frame % 50 < 30;
       else { input.light = frame % 16 < 2; if (frame % 48 < 4) input.up = true; }
     }

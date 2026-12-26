@@ -217,7 +217,7 @@ test('EchoGhost returns well-formed inputs every frame', () => {
   const g = new EchoAI.EchoGhost(profile, { level: 1, seed: 1 });
   for (let i = 0; i < 500; i++) {
     const inp = g.step(fakeFighter(430), fakeFighter(490 + (i % 50)));
-    for (const k of ['left', 'right', 'up', 'down', 'light', 'heavy', 'dash']) {
+    for (const k of ['left', 'right', 'up', 'down', 'light', 'heavy', 'dash', 'throw', 'special']) {
       assert.equal(typeof inp[k], 'boolean', k + ' is boolean');
     }
   }
@@ -313,4 +313,112 @@ test('echo trained on round 1 fights deterministically in round 2', () => {
   assert.equal(a.log, b.log, 'echo bout is fully deterministic');
   assert.ok(a.display.startsWith('Adapting to:'), 'counter-profile displayed: ' + a.display);
   assert.ok(a.profile.dashJabRatio > 0.2, 'dash-jab habit learned: ' + a.profile.dashJabRatio);
+});
+
+// ------------------------------------------- v4: throw & special habit tracking
+test('analyzeHabits tracks throw and special ratios', () => {
+  const rec = new Engine.RoundRecorder(1);
+  for (let k = 1; k <= 100; k++) {
+    const inp = blank();
+    if (k % 10 === 0) inp.light = true;       // 10 lights
+    if (k % 25 === 0) inp.throw = true;       // 4 throws
+    if (k === 50) inp.special = true;         // 1 special
+    rec.record(inp, fakeFighter(430), fakeFighter(490));
+  }
+  const p = EchoAI.analyzeHabits(rec);
+  assert.equal(p.attackCount, 15);
+  assert.ok(Math.abs(p.throwRatio - 4 / 15) < 1e-9, 'throwRatio ' + p.throwRatio);
+  assert.ok(Math.abs(p.specialRatio - 1 / 15) < 1e-9, 'specialRatio ' + p.specialRatio);
+  assert.ok(Math.abs(p.lightRatio - 10 / 15) < 1e-9, 'lightRatio ' + p.lightRatio);
+});
+
+test('profileToDisplay surfaces Throw-Spam and Surge-Spam habits', () => {
+  const text = EchoAI.profileToDisplay({
+    dashJabRatio: 0, jumpInRatio: 0, heavyRatio: 0.1, blockRatio: 0.05,
+    throwRatio: 0.4, specialRatio: 0.3, aggression: 0.5
+  });
+  assert.equal(text, 'Adapting to: Throw-Spam 40% · Surge-Spam 30%');
+});
+
+test('blankInput includes throw and special keys', () => {
+  const inp = EchoAI.blankInput();
+  assert.equal(inp.throw, false);
+  assert.equal(inp.special, false);
+  assert.equal(Object.keys(inp).length, 9);
+});
+
+// ------------------------------------- v4: Echo Ghost adapts to throw habits
+test('EchoGhost techs or dashes away against throw-spam players', () => {
+  const profile = {
+    jumpRatio: 0, dashJabRatio: 0, heavyRatio: 0.3, lightRatio: 0.3,
+    throwRatio: 0.4, specialRatio: 0, blockRatio: 0, attackCadence: 1.5,
+    favoriteRange: 50, aggression: 0.7, jumpInRatio: 0, punishableRatio: 0,
+    rangeBuckets: { close: 1, mid: 0, far: 0 }
+  };
+  const g = new EchoAI.EchoGhost(profile, { level: 3, seed: 99 });
+  let responses = 0;
+  for (let i = 0; i < 30; i++) {
+    const self = fakeFighter(430);
+    const opp = fakeFighter(470, Engine.STATE.ATTACK);
+    opp.move = 'throw';
+    opp.moveFrame = 1;
+    const inp = g.step(self, opp);
+    if (inp.throw || inp.dash) responses++;
+  }
+  assert.ok(responses > 15, 'throw habit is answered with techs/dashes: ' + responses + '/30');
+});
+
+test('EchoGhost crouch-blocks against surge-spam players', () => {
+  const profile = {
+    jumpRatio: 0, dashJabRatio: 0, heavyRatio: 0.3, lightRatio: 0.3,
+    throwRatio: 0, specialRatio: 0.3, blockRatio: 0, attackCadence: 1.5,
+    favoriteRange: 90, aggression: 0.7, jumpInRatio: 0, punishableRatio: 0,
+    rangeBuckets: { close: 0, mid: 1, far: 0 }
+  };
+  const g = new EchoAI.EchoGhost(profile, { level: 3, seed: 7 });
+  let blocks = 0;
+  for (let i = 0; i < 20; i++) {
+    const self = fakeFighter(430);
+    const opp = fakeFighter(510, Engine.STATE.ATTACK);
+    opp.move = 'special';
+    opp.moveFrame = 2;
+    const inp = g.step(self, opp);
+    if (inp.down) blocks++;
+  }
+  assert.ok(blocks >= 15, 'surge habit is crouch-blocked: ' + blocks + '/20');
+});
+
+test('EchoGhost fires its own Echo Surge when meter is full', () => {
+  const profile = {
+    jumpRatio: 0, dashJabRatio: 0, heavyRatio: 0.5, lightRatio: 0.5,
+    throwRatio: 0, specialRatio: 0, blockRatio: 0, attackCadence: 0.5,
+    favoriteRange: 40, aggression: 0.5, jumpInRatio: 0, punishableRatio: 0,
+    rangeBuckets: { close: 1, mid: 0, far: 0 }
+  };
+  function countSpecials(meter) {
+    const g = new EchoAI.EchoGhost(profile, { level: 2, seed: 4242 });
+    let specials = 0;
+    for (let i = 0; i < 200; i++) {
+      const self = fakeFighter(430);
+      self.meter = meter;
+      const opp = fakeFighter(530); // mid range
+      const inp = g.step(self, opp);
+      if (inp.special) specials++;
+    }
+    return specials;
+  }
+  const withMeter = countSpecials(100);
+  const withoutMeter = countSpecials(0);
+  assert.ok(withMeter > 0, 'full meter produces Echo Surge attempts: ' + withMeter);
+  assert.equal(withoutMeter, 0, 'no surge without meter');
+});
+
+test('SparringAI mixes in throws at close range', () => {
+  const ai = new EchoAI.SparringAI(777);
+  let throws = 0;
+  for (let i = 0; i < 300; i++) {
+    const inp = ai.step(fakeFighter(430), fakeFighter(470));
+    if (inp.throw) throws++;
+  }
+  assert.ok(throws > 0, 'sparring partner throws at close range: ' + throws);
 });

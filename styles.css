@@ -114,6 +114,11 @@ html, body {
 
 .screen.hidden { display: none; }
 
+/* The title screen lets the live attract-mode skirmish show through behind
+ * the overlay (attract mode runs on the dark Neon Dojo / Rooftop arenas, so
+ * the white title keeps strong contrast). */
+#menu { background: rgba(5, 8, 20, 0.62); backdrop-filter: blur(2px); }
+
 .screen h1 {
   margin: 0;
   font-size: clamp(38px, 8vw, 72px);
@@ -228,11 +233,21 @@ button.big:hover, button.big:focus-visible {
   position: absolute;
   right: 12px;
   bottom: 12px;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
   gap: 10px;
-  align-items: flex-end;
+  align-items: end;
   pointer-events: none;
 }
+
+/* Five action buttons fit a 3x2 grid: Throw and Echo Surge on the top row,
+ * L H D on the bottom row (nearest the thumb). Total width stays under the
+ * 390px mobile viewport next to the D-pad with zero overflow. */
+#touch-actions [data-action="throw"] { grid-column: 2; grid-row: 1; }
+#touch-actions [data-action="special"] { grid-column: 3; grid-row: 1; }
+#touch-actions [data-action="light"] { grid-column: 1; grid-row: 2; }
+#touch-actions [data-action="heavy"] { grid-column: 2; grid-row: 2; }
+#touch-actions [data-action="dash"] { grid-column: 3; grid-row: 2; }
 
 .tc-btn {
   pointer-events: auto;
@@ -282,6 +297,15 @@ button.big:hover, button.big:focus-visible {
   .tc-action { width: 56px; height: 56px; font-size: 16px; }
   #touch-dpad { left: 8px; bottom: 8px; gap: 4px; }
   #touch-actions { right: 8px; bottom: 8px; gap: 8px; }
+}
+
+/* Very narrow phones (320-380px): keep every touch target >= 44px while the
+ * 5-button action grid and the D-pad still fit side by side with no overflow. */
+@media (max-width: 380px) {
+  .tc-btn { width: 46px; height: 46px; font-size: 16px; }
+  .tc-action { width: 50px; height: 50px; font-size: 15px; }
+  #touch-dpad { left: 4px; bottom: 4px; gap: 4px; }
+  #touch-actions { right: 4px; bottom: 4px; gap: 6px; }
 }
 
 /* Touch targets: every HUD/header/overlay interactive control stays >= 44x44px

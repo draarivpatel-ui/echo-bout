@@ -5,7 +5,7 @@
  */
 'use strict';
 
-var CACHE = 'echo-bout-v5';
+var CACHE = 'echo-bout-v6';
 var ASSETS = [
   './',
   './index.html',
@@ -39,19 +39,27 @@ self.addEventListener('activate', function (event) {
 
 self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') return;
-  event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then(function (hit) {
-      return hit || fetch(event.request).then(function (resp) {
+  var cachePut = null;
+  var responsePromise = caches.match(event.request, { ignoreSearch: true }).then(function (hit) {
+    return hit || fetch(event.request).then(function (resp) {
+      if (resp && resp.ok) {
         var copy = resp.clone();
-        caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
-        return resp;
-      }).catch(function () {
-        // Serve the cached HTML shell ONLY for page navigations. Non-navigation
-        // misses (scripts, styles, images) get a network error so callers see
-        // the real failure instead of an HTML MIME-type mismatch.
-        if (event.request.mode === 'navigate') return caches.match('./index.html');
-        return Response.error();
-      });
-    })
-  );
+        cachePut = caches.open(CACHE).then(function (cache) {
+          return cache.put(event.request, copy);
+        });
+      }
+      return resp;
+    }).catch(function () {
+      // Serve the cached HTML shell ONLY for page navigations. Non-navigation
+      // misses (scripts, styles, images) get a network error so callers see
+      // the real failure instead of an HTML MIME-type mismatch.
+      if (event.request.mode === 'navigate') return caches.match('./index.html');
+      return Response.error();
+    });
+  });
+  // P2-1 fix: event.waitUntil() is called SYNCHRONOUSLY during fetch dispatch
+  // (not inside a .then callback), chaining the runtime cache write so the
+  // worker stays alive until the put finishes even after respondWith resolves.
+  event.waitUntil(responsePromise.then(function () { return cachePut; }));
+  event.respondWith(responsePromise);
 });

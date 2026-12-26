@@ -1,8 +1,12 @@
 /*
  * Echo Bout: renderer.js
  * Canvas 2D presentation layer. Browser-only (uses document/canvas).
- * Draws three distinct arenas, stylized fighters, HUD, and the Training Lab
- * hitbox/hurtbox overlay. Reads Match snapshots; never mutates simulation.
+ * Draws three distinct arenas, stylized layered martial-arts fighters,
+ * HUD (health, Echo Meter, combo counters), event callouts, and the
+ * Training Lab hitbox/hurtbox overlay. Reads Match snapshots; never
+ * mutates simulation. All effects are deterministic functions of the
+ * snapshot sequence and this.time; reduced-motion accommodations are
+ * visual only and never touch the simulation.
  */
 (function (global) {
   'use strict';
@@ -59,6 +63,13 @@
     this.shakeFrames = 0;    // screen-shake frames remaining (visual only)
     this.shakeIntensity = 0; // screen-shake magnitude in canvas px
     this.reducedMotion = false; // prefers-reduced-motion: visual shake/sparks only
+    // Deterministic visual-only FX state (never feeds back into the sim):
+    this.history = { 1: [], 2: [] }; // position history for ribbons/afterimages
+    this.dust = [];                  // ground dust puffs on dash/land
+    this.fxRng = Engine.makeRng(0xC0FFEE);
+    this.prevSnap = null;
+    this.callouts = [];              // transient event callouts (2 HIT, PARRY!...)
+    this.curWinner = 0;              // fighter id in victory pose, 0 = none
   }
 
   // Visual-only accommodation: when set, screen shake is suppressed and
@@ -80,6 +91,15 @@
       this.shakeFrames = frames;
       this.shakeIntensity = intensity;
     }
+  };
+
+  // Transient on-canvas event callout (combo milestones, COUNTER!, PARRY!,
+  // THROW TECH!, ECHO SURGE!). Frame-counted and deterministic; the rise
+  // animation is suppressed under reduced motion (static fade instead).
+  Renderer.prototype.addCallout = function (text, color, frames) {
+    var f = frames || 50;
+    this.callouts.push({ text: text, color: color || '#ffd23e', frames: f, maxFrames: f });
+    if (this.callouts.length > 4) this.callouts.shift();
   };
 
   Renderer.prototype.setArena = function (i) {
@@ -111,6 +131,9 @@
     var ctx = this.ctx;
     var t = this.worldTransform();
     var arena = this.arena();
+    if (snap) {
+      this.curWinner = snap.phase === 'matchEnd' ? (snap.matchWinner || 0) : (snap.winner || 0);
+    }
 
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -135,6 +158,8 @@
     this.drawFarDecor(arena);
     this.drawGround(arena);
     if (snap) {
+      this.updateFx(snap);
+      this.drawDust();
       this.drawFighter(snap.p2, arena, false);
       this.drawFighter(snap.p1, arena, true);
       if (snap.particles && snap.particles.length) this.drawParticles(snap.particles);
@@ -148,11 +173,82 @@
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (snap) this.drawHud(snap, t);
+    this.drawCallouts(t);
     if (this.banner && this.banner.frames > 0) {
       this.drawBanner(t);
       this.banner.frames -= dtFrames || 1;
     }
     ctx.restore();
+  };
+
+  // -------------------------------------------------- deterministic visual FX
+  // Position history drives headband ribbons and Echo Ghost afterimages.
+  Renderer.prototype.pushHistory = function (f) {
+    var arr = this.history[f.id] || (this.history[f.id] = []);
+    arr.push({ x: f.x, y: f.y, facing: f.facing });
+    if (arr.length > 20) arr.shift();
+  };
+
+  // Dust puffs spawn on dash start and on landing; all randomness comes from
+  // the renderer's own seeded RNG, so effect sequences are reproducible.
+  Renderer.prototype.spawnDust = function (x, n) {
+    var count = this.reducedMotion ? Math.ceil(n / 2) : n;
+    for (var i = 0; i < count; i++) {
+      if (this.dust.length >= 40) break;
+      var dir = this.fxRng() < 0.5 ? -1 : 1;
+      var life = 14 + Math.floor(this.fxRng() * 10);
+      this.dust.push({
+        x: x + (this.fxRng() - 0.5) * 20,
+        y: 0,
+        vx: dir * (0.4 + this.fxRng() * 1.2),
+        vy: 0.3 + this.fxRng() * 0.8,
+        r: 2 + this.fxRng() * 3,
+        life: life,
+        maxLife: life
+      });
+    }
+  };
+
+  Renderer.prototype.updateFx = function (snap) {
+    var prev = this.prevSnap;
+    this.pushHistory(snap.p1);
+    this.pushHistory(snap.p2);
+    var fighters = [snap.p1, snap.p2];
+    for (var i = 0; i < fighters.length; i++) {
+      var f = fighters[i];
+      var p = prev ? (f.id === 1 ? prev.p1 : prev.p2) : null;
+      if (f.state === Engine.STATE.DASH && f.stateFrame <= 2 &&
+          (!p || p.state !== Engine.STATE.DASH)) {
+        this.spawnDust(f.x, 6);
+      }
+      if (p && p.airborne && !f.airborne && f.y === 0) {
+        this.spawnDust(f.x, 8);
+      }
+    }
+    var alive = [];
+    for (var d = 0; d < this.dust.length; d++) {
+      var q = this.dust[d];
+      q.life--;
+      if (q.life <= 0) continue;
+      q.x += q.vx; q.y += q.vy; q.vy -= 0.12; q.vx *= 0.94; q.r += 0.35;
+      alive.push(q);
+    }
+    this.dust = alive;
+    this.prevSnap = snap;
+  };
+
+  Renderer.prototype.drawDust = function () {
+    var ctx = this.ctx;
+    var step = this.reducedMotion ? 2 : 1;
+    for (var i = 0; i < this.dust.length; i += step) {
+      var q = this.dust[i];
+      ctx.globalAlpha = Math.max(0, q.life / q.maxLife) * 0.35;
+      ctx.fillStyle = '#cbbfa8';
+      ctx.beginPath();
+      ctx.ellipse(q.x, -q.y, q.r, q.r * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   };
 
   // Hit-spark particles: bright radial bursts on hit, cool cyan on block.
@@ -266,21 +362,80 @@
   };
 
   // ------------------------------------------------------------- fighters
+  // Stylized layered martial-arts silhouettes: gi torso with belt and
+  // lapels, articulated two-segment limbs, headband with trailing ribbons
+  // driven by position history, crescent strike smears on active frames,
+  // Echo Ghost cyan aura with afterimages, dust on dash/land, and
+  // victory/KO poses. Everything is a deterministic function of the
+  // snapshot sequence and this.time.
   var PALETTES = {
-    1: { body: '#2f6fed', trim: '#bcd4ff', ghost: false },
-    2: { body: '#8a4dff', trim: '#e3d4ff', ghost: false }
+    1: { body: '#2f6fed', dark: '#1d4ed8', trim: '#bcd4ff', belt: '#ffd23e', band: '#ff5d73', ghost: false },
+    2: { body: '#8a4dff', dark: '#6d28d9', trim: '#e3d4ff', belt: '#39e6ff', band: '#ffd23e', ghost: false }
+  };
+  var GHOST_PALETTE = { body: '#39e6ff', dark: '#0e7490', trim: '#dffbff', belt: '#e0fbff', band: '#39e6ff', ghost: true };
+
+  // Headband ribbon: trails behind the fighter using position history plus
+  // a deterministic flutter. Static (no flutter) under reduced motion.
+  Renderer.prototype.drawRibbon = function (f, headY, color, side) {
+    var ctx = this.ctx;
+    var hist = this.history[f.id] || [];
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(-f.facing * 7, headY - 1 + side * 2);
+    for (var k = 1; k <= 6; k++) {
+      var hp = hist[hist.length - 1 - k * 2];
+      var dragX = hp ? (hp.x - f.x) * 0.35 : 0;
+      var dragY = hp ? -(hp.y - f.y) * 0.25 : 0;
+      var flutter = this.reducedMotion ? 0 : Math.sin(this.time * 0.25 + k * 1.3 + side * 2) * (1 + k * 0.6);
+      ctx.lineTo(
+        -f.facing * (7 + k * 4) + dragX,
+        headY - 1 + side * 2 + dragY + k * 1.4 + flutter
+      );
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  };
+
+  // Crescent strike smear drawn during a move's active frames.
+  Renderer.prototype.drawSmear = function (f, m, shoulderY, arena) {
+    var ctx = this.ctx;
+    var mid = f.facing === 1 ? 0 : Math.PI;
+    var spread = f.move === 'special' ? 1.25 : 0.95;
+    var cy = shoulderY + (f.move === 'heavy' ? 10 : (f.move === 'throw' ? 6 : -4));
+    var cx = f.facing * 8;
+    var r1 = m.reach * 0.95;
+    var r2 = m.reach * 0.55;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r1, mid - spread, mid + spread);
+    ctx.arc(cx, cy, r2, mid + spread, mid - spread, true);
+    ctx.closePath();
+    ctx.fillStyle = f.move === 'special' ? '#39e6ff' : arena.accent;
+    ctx.globalAlpha = f.move === 'special' ? 0.5 : 0.35;
+    ctx.fill();
+    if (f.move === 'special') {
+      // second inner crescent for the Echo Surge signature look
+      ctx.beginPath();
+      ctx.arc(cx, cy, r2 * 0.8, mid - spread * 0.8, mid + spread * 0.8);
+      ctx.arc(cx, cy, r2 * 0.45, mid + spread * 0.8, mid - spread * 0.8, true);
+      ctx.closePath();
+      ctx.globalAlpha = 0.65;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   };
 
   Renderer.prototype.drawFighter = function (f, arena, isPlayer) {
     var ctx = this.ctx;
-    var pal = isPlayer ? PALETTES[1] : {
-      body: this.mode === 'arcade' && this.arenaIndex > 0 ? '#39e6ff' : PALETTES[2].body,
-      trim: '#dffbff',
-      ghost: this.mode === 'arcade' && this.arenaIndex > 0
-    };
+    var pal = isPlayer ? PALETTES[1] :
+      (this.mode === 'arcade' && this.arenaIndex > 0 ? GHOST_PALETTE : PALETTES[2]);
     var h = f.crouching ? Engine.CROUCH_HEIGHT : Engine.STAND_HEIGHT;
     if (f.airborne) h = Engine.STAND_HEIGHT - 8;
     var halfW = Engine.FIGHTER_HALF_WIDTH;
+    var crouch = f.crouching ? 0.55 : 1;
+    var t = this.time;
 
     ctx.save();
     ctx.translate(f.x, -f.y); // world y grows up; canvas y grows down
@@ -291,101 +446,175 @@
     ctx.ellipse(0, 2, halfW + 6, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    if (pal.ghost) ctx.globalAlpha = 0.85;
+    // Echo Ghost aura: deterministic cyan glow plus afterimages drawn from
+    // position history (visual only; the sim never sees any of this).
+    if (pal.ghost) {
+      var auraR = h * 0.75 + (this.reducedMotion ? 0 : Math.sin(t * 0.08) * 3);
+      var grad = ctx.createRadialGradient(0, -h * 0.5, 4, 0, -h * 0.5, auraR);
+      grad.addColorStop(0, 'rgba(57, 230, 255, 0.28)');
+      grad.addColorStop(1, 'rgba(57, 230, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, -h * 0.5, auraR, 0, Math.PI * 2);
+      ctx.fill();
+      var hist = this.history[f.id] || [];
+      ctx.fillStyle = '#39e6ff';
+      for (var g = 1; g <= 3; g++) {
+        var hp = hist[hist.length - 1 - g * 4];
+        if (!hp) continue;
+        ctx.globalAlpha = 0.16 - g * 0.04;
+        ctx.beginPath();
+        ctx.ellipse(hp.x - f.x, -(hp.y - f.y) - h * 0.45, halfW * 0.8, h * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
 
-    // ko: lie down
-    if (f.state === Engine.STATE.KO) {
+    var ko = f.state === Engine.STATE.KO;
+    var victory = !ko && this.curWinner === f.id && f.health > 0;
+
+    // ko: lie down; victory: slight lean back with a deterministic bounce
+    if (ko) {
       ctx.rotate(f.facing * -Math.PI / 2.4);
       ctx.translate(0, -8);
     }
+    var bounce = 0;
+    if (victory && !this.reducedMotion) bounce = Math.abs(Math.sin(t * 0.12)) * 3;
 
     var lean = 0;
     if (f.state === Engine.STATE.WALK_F) lean = f.facing * 0.12;
     if (f.state === Engine.STATE.ATTACK) lean = f.facing * 0.2;
     if (f.state === Engine.STATE.HITSTUN) lean = -f.facing * 0.25;
+    if (f.state === Engine.STATE.DASH) lean = f.facing * 0.3;
+    if (victory) lean = -f.facing * 0.08;
     ctx.rotate(lean);
+    ctx.translate(0, bounce);
 
-    // legs
-    ctx.strokeStyle = pal.body;
+    var hipY = -h * 0.45 * crouch;
+    var shoulderY = -h * 0.8 * crouch;
+    var headY = -h * 0.98 * crouch;
+    var step = f.state === Engine.STATE.WALK_F || f.state === Engine.STATE.WALK_B
+      ? Math.sin(t * 0.3) * 3 : 0;
+
+    // ---- back leg (darker shade), articulated hip -> knee -> foot
+    ctx.strokeStyle = pal.dark;
     ctx.lineWidth = 7;
     ctx.lineCap = 'round';
-    var crouch = f.crouching ? 0.55 : 1;
     ctx.beginPath();
-    ctx.moveTo(-5, 0); ctx.lineTo(-7, -h * 0.45 * crouch);
-    ctx.moveTo(5, 0); ctx.lineTo(7, -h * 0.45 * crouch);
+    ctx.moveTo(-3, hipY);
+    ctx.lineTo(-8 - step, hipY * 0.5);
+    ctx.lineTo(-9 - step, 0);
     ctx.stroke();
 
-    // torso
+    // ---- back arm (behind the torso)
+    ctx.strokeStyle = pal.dark;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-2, shoulderY + 2);
+    ctx.lineTo(-f.facing * 6 - step, shoulderY + 10);
+    ctx.lineTo(-f.facing * 4 - step, shoulderY + 18);
+    ctx.stroke();
+
+    // ---- torso: gi with lapel V and belt
     ctx.fillStyle = pal.body;
     ctx.beginPath();
-    ctx.roundRect(-halfW + 4, -h * 0.92 * crouch, (halfW - 4) * 2, h * 0.5 * crouch, 6);
+    ctx.roundRect(-halfW + 4, shoulderY - 4, (halfW - 4) * 2, hipY - shoulderY + 8, 6);
+    ctx.fill();
+    ctx.strokeStyle = pal.trim;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-6, shoulderY - 2);
+    ctx.lineTo(0, shoulderY + 10);
+    ctx.lineTo(6, shoulderY - 2);
+    ctx.stroke();
+    ctx.fillStyle = pal.belt;
+    ctx.fillRect(-halfW + 4, hipY - 2, (halfW - 4) * 2, 5);
+    ctx.beginPath();
+    ctx.arc(f.facing * 4, hipY + 0.5, 2.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // head
+    // ---- front leg
+    ctx.strokeStyle = pal.body;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(3, hipY);
+    ctx.lineTo(8 + step, hipY * 0.5);
+    ctx.lineTo(9 + step, 0);
+    ctx.stroke();
+
+    // ---- head, headband, trailing ribbons
     ctx.fillStyle = pal.trim;
     ctx.beginPath();
-    ctx.arc(0, -h * 0.98 * crouch, 9, 0, Math.PI * 2);
+    ctx.arc(0, headY, 9, 0, Math.PI * 2);
     ctx.fill();
+    ctx.fillStyle = pal.band;
+    ctx.fillRect(-9, headY - 3, 18, 4);
+    this.drawRibbon(f, headY, pal.band, -1);
+    this.drawRibbon(f, headY, pal.band, 1);
 
-    // arms / weapon arm per state
+    // ---- front arm: articulated shoulder -> elbow -> fist, posed per state
     ctx.strokeStyle = pal.trim;
     ctx.lineWidth = 5;
     ctx.beginPath();
-    var shoulderY = -h * 0.8 * crouch;
+    var fistX = f.facing * 10;
+    var fistY = shoulderY + 12;
+    var elbowX = f.facing * 6;
+    var elbowY = shoulderY + 6;
     if (f.state === Engine.STATE.ATTACK && f.move) {
       var m = Engine.MOVES[f.move];
       var ext = f.moveFrame >= m.startup && f.moveFrame < m.startup + m.active ? 1 : 0.45;
       var reach = (m.reach - 14) * ext;
-      ctx.moveTo(0, shoulderY);
-      ctx.lineTo(f.facing * reach, shoulderY + (f.move === 'heavy' ? 14 : -6));
-      // strike arc
-      if (ext === 1) {
-        ctx.strokeStyle = arena.accent;
-        ctx.lineWidth = 3;
-        ctx.globalAlpha = 0.7;
-        ctx.beginPath();
-        ctx.arc(f.facing * 10, shoulderY, m.reach * 0.8, f.facing === 1 ? -0.9 : Math.PI - 0.9, f.facing === 1 ? 0.9 : Math.PI + 0.9);
-        ctx.stroke();
-        ctx.globalAlpha = pal.ghost ? 0.85 : 1;
+      elbowX = f.facing * reach * 0.55;
+      elbowY = shoulderY + (f.move === 'heavy' ? 8 : -2);
+      fistX = f.facing * reach;
+      fistY = shoulderY + (f.move === 'heavy' ? 14 : (f.move === 'throw' ? 4 : -6));
+      if (f.move === 'throw' || f.move === 'special') {
+        // two-handed grab / surge: draw the back arm forward too
+        ctx.moveTo(-2, shoulderY + 2);
+        ctx.lineTo(f.facing * reach * 0.5, shoulderY + 8);
+        ctx.lineTo(f.facing * reach * 0.9, shoulderY + 6);
       }
     } else if (f.state === Engine.STATE.DASH) {
-      ctx.moveTo(0, shoulderY);
-      ctx.lineTo(f.facing * 20, shoulderY + 4);
-      ctx.moveTo(0, shoulderY + 6);
-      ctx.lineTo(-f.facing * 14, shoulderY + 10);
-      // parry shimmer
-      if (f.parryActive) {
-        ctx.strokeStyle = '#ffe14d';
-        ctx.lineWidth = 2.5;
-        ctx.globalAlpha = 0.9;
-        ctx.beginPath();
-        ctx.arc(0, -h * 0.5, halfW + 12, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.globalAlpha = pal.ghost ? 0.85 : 1;
-      }
+      elbowX = -f.facing * 8; elbowY = shoulderY + 4;
+      fistX = -f.facing * 16; fistY = shoulderY + 8;
     } else if (f.blocking) {
-      ctx.moveTo(0, shoulderY);
-      ctx.lineTo(f.facing * 12, shoulderY - 10);
-      ctx.moveTo(0, shoulderY + 4);
-      ctx.lineTo(f.facing * 12, shoulderY + 2);
+      elbowX = f.facing * 10; elbowY = shoulderY - 4;
+      fistX = f.facing * 12; fistY = shoulderY - 12;
       ctx.strokeStyle = '#9fe8ff';
-    } else {
-      ctx.moveTo(0, shoulderY);
-      ctx.lineTo(f.facing * 10, shoulderY + 12);
-      ctx.moveTo(0, shoulderY + 2);
-      ctx.lineTo(-f.facing * 8, shoulderY + 14);
+    } else if (victory) {
+      // raised fist victory pose
+      elbowX = f.facing * 5; elbowY = shoulderY - 12;
+      fistX = f.facing * 3; fistY = shoulderY - 26;
+    } else if (f.state === Engine.STATE.HITSTUN) {
+      elbowX = -f.facing * 10; elbowY = shoulderY - 2;
+      fistX = -f.facing * 18; fistY = shoulderY - 8;
     }
+    ctx.moveTo(0, shoulderY);
+    ctx.lineTo(elbowX, elbowY);
+    ctx.lineTo(fistX, fistY);
     ctx.stroke();
+    // fist
+    ctx.fillStyle = pal.trim;
+    ctx.beginPath();
+    ctx.arc(fistX, fistY, 3.2, 0, Math.PI * 2);
+    ctx.fill();
 
-    // ghost echo trail
-    if (pal.ghost) {
-      ctx.globalAlpha = 0.18;
-      ctx.fillStyle = '#39e6ff';
-      for (var g = 1; g <= 3; g++) {
-        ctx.beginPath();
-        ctx.roundRect(-halfW + 4 - f.facing * g * 9, -h * 0.92, (halfW - 4) * 2, h * 0.5, 6);
-        ctx.fill();
+    // ---- crescent strike smear during active frames
+    if (f.state === Engine.STATE.ATTACK && f.move) {
+      var sm = Engine.MOVES[f.move];
+      if (f.moveFrame >= sm.startup && f.moveFrame < sm.startup + sm.active && !f.hitConnected) {
+        this.drawSmear(f, sm, shoulderY, arena);
       }
+    }
+
+    // parry shimmer ring
+    if (f.parryActive && f.state === Engine.STATE.DASH) {
+      ctx.strokeStyle = '#ffe14d';
+      ctx.lineWidth = 2.5;
+      ctx.globalAlpha = 0.9;
+      ctx.beginPath();
+      ctx.arc(0, -h * 0.5, halfW + 12, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
@@ -397,6 +626,17 @@
       ctx.roundRect(-halfW, -h, halfW * 2, h, 8);
       ctx.fill();
       ctx.globalAlpha = 1;
+    }
+
+    // KO dizzy stars orbiting the head (static under reduced motion)
+    if (ko) {
+      ctx.fillStyle = '#ffd23e';
+      for (var s = 0; s < 3; s++) {
+        var ang = this.reducedMotion ? s * 2.1 : t * 0.1 + s * 2.1;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * 14, headY - 16 + Math.sin(ang) * 4, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     ctx.restore();
@@ -452,41 +692,64 @@
 
   Renderer.prototype.drawHud = function (snap, t) {
     var ctx = this.ctx;
+    var self = this;
     var w = t.w;
     var barW = w * 0.38;
     var barH = Math.max(14, t.h * 0.028);
     var y = t.h * 0.035;
     var pad = w * 0.02;
-    var pipY = y + barH + Math.max(20, t.h * 0.034);
+    var meterH = Math.max(5, t.h * 0.009);
+    var meterY = y + barH + 4;
+    var labelY = meterY + meterH + Math.max(13, t.h * 0.024);
+    var pipY = labelY + Math.max(18, t.h * 0.03);
     var pipY2 = pipY + 14;
 
     // Full-width backing strip behind the entire top HUD row (health bars,
-    // fighter labels, timer, round counter, round-win pips). Fighters never
-    // enter this band: they stand at 82% height and peak near 44% on a jump.
+    // Echo Meter bars, fighter labels, timer, round counter, round-win pips,
+    // combo counters). Fighters never enter this band: they stand at 82%
+    // height and peak near 44% on a jump.
     var stripBottom = pipY2 + 5 + 10;
     ctx.fillStyle = HUD_BACKING;
     ctx.fillRect(0, 0, w, stripBottom);
     ctx.fillStyle = HUD_BORDER;
     ctx.fillRect(0, stripBottom - 1, w, 1);
 
-    function healthBar(x, health, flip, label, ghost) {
+    function healthBar(x, health, meter, flip, label, color, ghost) {
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
       ctx.fillRect(x - 2, y - 2, barW + 4, barH + 4);
-      ctx.fillStyle = ghost ? '#39e6ff' : (label === 'P1' ? '#2f6fed' : '#8a4dff');
+      ctx.fillStyle = ghost ? '#39e6ff' : color;
       var fw = barW * Math.max(0, health) / Engine.MAX_HEALTH;
       ctx.fillRect(flip ? x + barW - fw : x, y, fw, barH);
       ctx.strokeStyle = 'rgba(255,255,255,0.7)';
       ctx.lineWidth = 1;
       ctx.strokeRect(x - 2, y - 2, barW + 4, barH + 4);
+
+      // Echo Meter bar (0-100) with a 50% Echo Surge threshold tick.
+      var ready = meter >= Engine.SPECIAL_COST;
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(x - 2, meterY - 1, barW + 4, meterH + 2);
+      var mw = barW * Math.max(0, Math.min(Engine.METER_MAX, meter)) / Engine.METER_MAX;
+      ctx.fillStyle = ready ? '#39e6ff' : '#2b8fa8';
+      ctx.fillRect(flip ? x + barW - mw : x, meterY, mw, meterH);
+      ctx.fillStyle = '#ffd23e';
+      ctx.fillRect(x + barW * 0.5 - 1, meterY - 1, 2, meterH + 2);
+
+      // fighter label; SURGE READY pulses when the meter can fuel Echo Surge
+      var labelText = label + (ready ? '  SURGE READY' : '');
       ctx.fillStyle = '#fff';
       ctx.font = '600 ' + Math.max(11, t.h * 0.022) + 'px system-ui, sans-serif';
       ctx.textAlign = flip ? 'right' : 'left';
-      ctx.fillText(label, flip ? x + barW : x, y + barH + Math.max(14, t.h * 0.026));
+      if (ready && !self.reducedMotion) {
+        ctx.globalAlpha = 0.7 + 0.3 * Math.sin(self.time * 0.15);
+      }
+      ctx.fillText(labelText, flip ? x + barW : x, labelY);
+      ctx.globalAlpha = 1;
     }
 
-    healthBar(pad, snap.p1.health, false, 'P1  YOU', false);
-    healthBar(w - pad - barW, snap.p2.health, true,
-      this.mode === 'arcade' && this.arenaIndex > 0 ? 'ECHO GHOST' : 'P2', this.mode === 'arcade' && this.arenaIndex > 0);
+    healthBar(pad, snap.p1.health, snap.p1.meter, false, 'P1  YOU', '#2f6fed', false);
+    healthBar(w - pad - barW, snap.p2.health, snap.p2.meter, true,
+      this.mode === 'arcade' && this.arenaIndex > 0 ? 'ECHO GHOST' : 'P2',
+      '#8a4dff', this.mode === 'arcade' && this.arenaIndex > 0);
 
     // round pips: P1 extends left from center, P2 extends right. Zero overlap.
     ctx.textAlign = 'center';
@@ -512,6 +775,22 @@
     ctx.fillStyle = timeLeft <= 10 ? HUD_LOW_TIME : '#fff';
     ctx.fillText(String(timeLeft), w / 2, y + barH + 4);
 
+    // combo counters beside each health bar (2 HIT COMBO, 3 HIT COMBO, ...)
+    function comboCounter(f, x, flip) {
+      if (!f.comboCount || f.comboCount < 2) return;
+      var text = f.comboCount + ' HIT COMBO';
+      ctx.font = '800 ' + Math.max(12, t.h * 0.024) + 'px system-ui, sans-serif';
+      var tw = ctx.measureText(text).width;
+      var cy = labelY + Math.max(17, t.h * 0.03);
+      var bx = flip ? x + barW - tw - 8 : x - 8;
+      self.hudPill(bx, cy - Math.max(13, t.h * 0.024), tw + 16, Math.max(19, t.h * 0.033), 6);
+      ctx.fillStyle = '#ffd23e';
+      ctx.textAlign = flip ? 'right' : 'left';
+      ctx.fillText(text, flip ? x + barW : x, cy);
+    }
+    comboCounter(snap.p1, pad, false);
+    comboCounter(snap.p2, w - pad - barW, true);
+
     // echo counter-profile line on its own backing pill
     if (this.echoProfileText) {
       var echoFont = Math.max(11, t.h * 0.021);
@@ -534,6 +813,35 @@
         ctx.fillText(lines[li], pad + 8, t.h * 0.16 + 18 + li * 14);
       }
     }
+  };
+
+  // Event callouts (2 HIT, 3 HIT!, COUNTER!, PARRY!, THROW TECH!, ECHO SURGE!)
+  // stack under the HUD strip, each on a dark backing pill for contrast.
+  Renderer.prototype.drawCallouts = function (t) {
+    var ctx = this.ctx;
+    var alive = [];
+    for (var i = 0; i < this.callouts.length; i++) {
+      var c = this.callouts[i];
+      c.frames--;
+      if (c.frames <= 0) continue;
+      alive.push(c);
+      var alpha = Math.min(1, c.frames / 12);
+      var rise = this.reducedMotion ? 0 : (c.maxFrames - c.frames) * 0.4;
+      var fontSize = Math.max(18, t.h * 0.038);
+      var y = t.h * 0.30 - i * Math.max(24, t.h * 0.042) - rise;
+      ctx.globalAlpha = alpha;
+      ctx.textAlign = 'center';
+      ctx.font = '900 ' + fontSize + 'px system-ui, sans-serif';
+      var tw = ctx.measureText(c.text).width;
+      ctx.fillStyle = HUD_BACKING;
+      ctx.beginPath();
+      ctx.roundRect(t.w / 2 - tw / 2 - 14, y - fontSize, tw + 28, fontSize + 10, 8);
+      ctx.fill();
+      ctx.fillStyle = c.color;
+      ctx.fillText(c.text, t.w / 2, y);
+    }
+    ctx.globalAlpha = 1;
+    this.callouts = alive;
   };
 
   Renderer.prototype.drawBanner = function (t) {

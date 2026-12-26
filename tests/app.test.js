@@ -148,9 +148,16 @@ test('src/audio.js exists and defines EchoAudio global', () => {
 
 test('src/audio.js defines all required SFX methods', () => {
   const audioSrc = read('src/audio.js');
-  for (const method of ['hit', 'heavyHit', 'block', 'whiff', 'ko', 'bell', 'click', 'parry']) {
+  for (const method of ['hit', 'heavyHit', 'block', 'whiff', 'ko', 'bell', 'click', 'parry', 'throw', 'tech', 'special', 'combo']) {
     assert.ok(new RegExp(method + '\\s*:').test(audioSrc), 'audio.js defines ' + method);
   }
+});
+
+test('src/audio.js uses a deterministic seeded PRNG (zero Math.random)', () => {
+  const audioSrc = read('src/audio.js');
+  assert.ok(/mulberry32/.test(audioSrc), 'mulberry32 PRNG present');
+  const codeOnly = audioSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  assert.ok(!/Math\.random\s*\(/.test(codeOnly), 'audio.js never calls Math.random()');
 });
 
 test('src/audio.js wraps init in try/catch', () => {
@@ -229,7 +236,7 @@ test('app.js showMenu hides touch controls, hideMenu shows them', () => {
 
 test('index.html has #touch-controls with data-action buttons', () => {
   assert.ok(/id="touch-controls"/.test(htmlSrc), '#touch-controls exists');
-  for (const action of ['left', 'right', 'up', 'down', 'light', 'heavy', 'dash']) {
+  for (const action of ['left', 'right', 'up', 'down', 'light', 'heavy', 'dash', 'throw', 'special']) {
     assert.ok(new RegExp('data-action="' + action + '"').test(htmlSrc),
       'touch button for action: ' + action);
   }
@@ -283,9 +290,26 @@ test('sw.js cache pruning is scoped to echo-bout-* caches only', () => {
     'only deletes caches prefixed with echo-bout-');
 });
 
-test('sw.js cache version is bumped to v5', () => {
+test('sw.js cache version is bumped to v6', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v5'/.test(sw), 'cache name is echo-bout-v5');
+  assert.ok(/'echo-bout-v6'/.test(sw), 'cache name is echo-bout-v6');
+  assert.ok(!/'echo-bout-v5'/.test(sw), 'old v5 cache name gone');
+});
+
+test('sw.js calls event.waitUntil synchronously during fetch dispatch (P2-1)', () => {
+  const sw = read('sw.js');
+  const fetchHandler = sw.match(/self\.addEventListener\('fetch',\s*function\s*\(event\)\s*\{([\s\S]*?)\n\}\);/);
+  assert.ok(fetchHandler, 'fetch handler found');
+  const body = fetchHandler[1];
+  const waitUntilIdx = body.indexOf('event.waitUntil(');
+  const respondWithIdx = body.indexOf('event.respondWith(');
+  assert.ok(waitUntilIdx !== -1, 'event.waitUntil called in fetch handler');
+  assert.ok(respondWithIdx !== -1, 'event.respondWith called in fetch handler');
+  // Both are top-level statements in the handler body (synchronous dispatch),
+  // not nested inside a .then( callback.
+  const waitUntilLine = body.slice(0, waitUntilIdx).split('\n').pop();
+  assert.ok(!/\.then\(/.test(waitUntilLine), 'waitUntil is not inside a .then callback');
+  assert.ok(/cache\.put/.test(body), 'runtime cache put still present');
 });
 
 // ------------------------------------------------------------- READY banner
@@ -471,12 +495,144 @@ test('touch: consume produces identical input shape as keyboard path', () => {
   rightBtn._fire('pointerdown', 1);
   downBtn._fire('pointerdown', 2);
   const input = im.consume();
-  // Same shape the engine expects: all 7 keys present as booleans.
-  for (const k of ['left', 'right', 'up', 'down', 'light', 'heavy', 'dash']) {
+  // Same shape the engine expects: all 9 keys present as booleans.
+  for (const k of ['left', 'right', 'up', 'down', 'light', 'heavy', 'dash', 'throw', 'special']) {
     assert.equal(typeof input[k], 'boolean', k + ' is boolean');
   }
   assert.equal(input.right, true);
   assert.equal(input.down, true);
   assert.equal(input.left, false);
   assert.equal(input.light, false);
+});
+
+test('touch: throw and special buttons feed the same input maps as keyboard', () => {
+  const IM = loadInputManager();
+  const im = new IM();
+  const throwBtn = mockButton('throw');
+  const specialBtn = mockButton('special');
+  im.attachTouch(mockContainer([throwBtn, specialBtn]));
+
+  throwBtn._fire('pointerdown', 1);
+  specialBtn._fire('pointerdown', 2);
+  const input = im.consume();
+  assert.equal(input.throw, true, 'consume returns throw=true on press frame');
+  assert.equal(input.special, true, 'consume returns special=true on press frame');
+
+  // Edge-triggered: held buttons do not re-trigger.
+  const input2 = im.consume();
+  assert.equal(input2.throw, false);
+  assert.equal(input2.special, false);
+
+  throwBtn._fire('pointerup', 1);
+  specialBtn._fire('pointerup', 2);
+  assert.equal(im.held.throw, false);
+  assert.equal(im.held.special, false);
+});
+
+// ------------------------------------------------------------- v4: input map
+test('app.js maps Throw (E/U) and Echo Surge (Q/I) keys', () => {
+  assert.ok(/KeyE:\s*'throw'/.test(appSrc), 'KeyE maps to throw');
+  assert.ok(/KeyU:\s*'throw'/.test(appSrc), 'KeyU maps to throw');
+  assert.ok(/KeyQ:\s*'special'/.test(appSrc), 'KeyQ maps to special');
+  assert.ok(/KeyI:\s*'special'/.test(appSrc), 'KeyI maps to special');
+});
+
+test('app.js gamepad maps button 4 to throw and button 5 to special', () => {
+  assert.ok(/set\('throw',\s*b\[4\]/.test(appSrc), 'gamepad button 4 -> throw');
+  assert.ok(/set\('special',\s*b\[5\]/.test(appSrc), 'gamepad button 5 -> special');
+});
+
+// ------------------------------------------- v4: P1-1 on-block frame data
+// Extract the real onBlock expression from app.js and evaluate it against
+// the real MOVES frame data, pinning the exact formula and values.
+test('P1-1: on-block formula is blockstun - (startup + active + recovery - moveFrame)', () => {
+  const m = appSrc.match(/var onBlock = ([^;]+);/);
+  assert.ok(m, 'onBlock expression found in app.js');
+  assert.equal(m[1].trim(),
+    'm.blockstun - (m.startup + m.active + m.recovery - f.moveFrame)',
+    'exact corrected formula');
+});
+
+test('P1-1: Light shows -2f and Heavy shows -8f at first active frame', () => {
+  const Engine = require('../src/engine.js');
+  const expr = appSrc.match(/var onBlock = ([^;]+);/)[1];
+  const onBlock = new Function('m', 'f', 'return ' + expr);
+  // First active frame: moveFrame === startup.
+  assert.equal(onBlock(Engine.MOVES.light, { moveFrame: Engine.MOVES.light.startup }), -2,
+    'Light (4/3/8, blockstun 9) is -2f at first active frame');
+  assert.equal(onBlock(Engine.MOVES.heavy, { moveFrame: Engine.MOVES.heavy.startup }), -8,
+    'Heavy (10/4/17, blockstun 13) is -8f at first active frame');
+  // New moves show exact true frame advantage too.
+  assert.equal(onBlock(Engine.MOVES.special, { moveFrame: Engine.MOVES.special.startup }),
+    Engine.MOVES.special.blockstun -
+      (Engine.MOVES.special.startup + Engine.MOVES.special.active + Engine.MOVES.special.recovery -
+        Engine.MOVES.special.startup),
+    'Echo Surge shows its exact true value');
+  // Deep into recovery the advantage improves frame by frame.
+  const lateLight = onBlock(Engine.MOVES.light, { moveFrame: Engine.MOVES.light.startup + Engine.MOVES.light.active + Engine.MOVES.light.recovery - 1 });
+  assert.equal(lateLight, Engine.MOVES.light.blockstun - 1, 'last recovery frame: blockstun - 1');
+});
+
+test('P1-1: sign display prefixes + only for non-negative values', () => {
+  assert.ok(/'  on-block ' \+ \(onBlock >= 0 \? '\+' : ''\) \+ onBlock \+ 'f \(neg = punishable\)'/.test(appSrc),
+    'sign display uses (onBlock >= 0 ? + : ) + onBlock (no negation)');
+  assert.ok(!/\-onBlock/.test(appSrc), 'old sign-inverting -onBlock display is gone');
+});
+
+test('P1-1: throw frame data is labeled unblockable instead of a fake number', () => {
+  assert.ok(/on-block n\/a \(unblockable command grab\)/.test(appSrc),
+    'throw shows the unblockable label');
+});
+
+// --------------------------------------------- v4: P1-2 whiff audio wiring
+test('P1-2: whiff sound plays on the dedicated whiff event only', () => {
+  const body = appSrc.match(/App\.prototype\.playEventSounds\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(body, 'playEventSounds body found');
+  assert.ok(/ev\.type === 'whiff'/.test(body[1]), 'whiff event branch exists');
+  assert.ok(/ev\.type === 'whiff'[\s\S]{0,400}EchoAudio\.whiff\(\)/.test(body[1]),
+    'whiff event plays EchoAudio.whiff()');
+  assert.ok(!/ev\.type === 'attack'/.test(body[1]),
+    'no audio on attack startup (old doubling bug removed)');
+});
+
+test('P1-2: new event sounds wired (throw, tech, special, combo)', () => {
+  const body = appSrc.match(/App\.prototype\.playEventSounds\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(body, 'playEventSounds body found');
+  assert.ok(/'throw'\)[\s\S]{0,80}EchoAudio\.throw\(\)/.test(body[1]), 'throw event sound');
+  assert.ok(/'throwTech'\)[\s\S]{0,80}EchoAudio\.tech\(\)/.test(body[1]), 'tech event sound');
+  assert.ok(/'special'\)[\s\S]{0,80}EchoAudio\.special\(\)/.test(body[1]), 'special event sound');
+  assert.ok(/'combo'\)[\s\S]{0,80}EchoAudio\.combo\(\)/.test(body[1]), 'combo event sound');
+});
+
+// -------------------------------------------- v4: callouts and attract mode
+test('app.js pushes on-canvas callouts for combo, counter, parry, tech, surge', () => {
+  assert.ok(/addCallout\(cev\.count \+ ' HIT'/.test(appSrc), 'combo count callout');
+  assert.ok(/'COUNTER!'/.test(appSrc), 'COUNTER! callout');
+  assert.ok(/'PARRY!'/.test(appSrc), 'PARRY! callout');
+  assert.ok(/'THROW TECH!'/.test(appSrc), 'THROW TECH! callout');
+  assert.ok(/'ECHO SURGE!'/.test(appSrc), 'ECHO SURGE! callout');
+});
+
+test('app.js runs a live attract-mode skirmish behind the title overlay', () => {
+  assert.ok(/App\.prototype\.startAttract\s*=\s*function/.test(appSrc), 'startAttract defined');
+  assert.ok(/App\.prototype\.stepAttract\s*=\s*function/.test(appSrc), 'stepAttract defined');
+  assert.ok(/App\.prototype\.stopAttract\s*=\s*function/.test(appSrc), 'stopAttract defined');
+  // menu show starts it, match starts stop it
+  const show = appSrc.match(/App\.prototype\.showMenu\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(show && /startAttract\(\)/.test(show[1]), 'showMenu starts attract mode');
+  for (const mode of ['startArcade', 'startTraining', 'startDemo']) {
+    const m = appSrc.match(new RegExp('App\\.prototype\\.' + mode + '\\s*=\\s*function\\s*\\([^)]*\\)\\s*\\{([\\s\\S]*?)\\n  \\};'));
+    assert.ok(m && /stopAttract\(\)/.test(m[1]), mode + ' stops attract mode');
+  }
+  // attract path never plays event sounds
+  const step = appSrc.match(/App\.prototype\.stepSimulation\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(step && /mode === 'menu'\) return this\.stepAttract/.test(step[1]),
+    'menu stepping goes through stepAttract (no playEventSounds on that path)');
+});
+
+test('app.js exposes attract + debug test hooks for headless verification', () => {
+  assert.ok(/getAttractInfo/.test(appSrc), 'getAttractInfo hook');
+  assert.ok(/stepAttract:\s*function/.test(appSrc), 'stepAttract hook');
+  assert.ok(/debugSetPositions/.test(appSrc), 'debugSetPositions hook');
+  assert.ok(/debugSetMeter/.test(appSrc), 'debugSetMeter hook');
 });

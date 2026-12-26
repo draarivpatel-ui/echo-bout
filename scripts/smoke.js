@@ -101,8 +101,28 @@ const DESKTOP_SUITE = String.raw`
   let ov = B.getOverflow();
   check('layout: menu no h-overflow @1280x800', ov.overflowX === false, JSON.stringify(ov));
 
+  // --- v4: attract mode live behind the title overlay ---
+  const attract0 = B.getAttractInfo();
+  check('attract: live skirmish active on menu load', attract0 && attract0.active === true, JSON.stringify(attract0));
+  B.stepAttract(60);
+  const attract1 = B.getAttractInfo();
+  check('attract: simulation advances deterministically', attract1.frame >= attract0.frame + 60,
+    attract0.frame + ' -> ' + attract1.frame);
+  B.renderOnce();
+  let attractNonBlack = -1;
+  try {
+    const cvA = document.getElementById('game');
+    const imgA = cvA.getContext('2d').getImageData(0, 0, cvA.width, cvA.height).data;
+    attractNonBlack = 0;
+    for (let i = 0; i < imgA.length; i += 4 * 97) {
+      if (imgA[i] + imgA[i + 1] + imgA[i + 2] > 24) attractNonBlack++;
+    }
+  } catch (e) { attractNonBlack = -1; }
+  check('attract: canvas alive behind title overlay', attractNonBlack > 50, 'nonBlack=' + attractNonBlack);
+
   // --- Echo Arcade boot + arena rendering ---
   B.setMode('arcade');
+  check('attract: pauses when a match starts', B.getAttractInfo().active === false);
   B.stepFrames(130);
   let snap = B.getSnapshot();
   check('arcade: reaches FIGHT phase', snap && snap.phase === 'fight', snap && snap.phase);
@@ -188,6 +208,79 @@ const DESKTOP_SUITE = String.raw`
   // --- Training overlays ---
   check('training: hitbox overlay ON', B.getRendererInfo().showBoxes === true);
   check('training: frame-data readout present', B.getFrameData().length >= 4, B.getFrameData().length + ' lines');
+
+  // --- v4: Training Lab frame data shows true on-block values (P1-1) ---
+  function p1Lines() {
+    const lines = B.getFrameData();
+    const s = lines.findIndex((l) => l.indexOf('P1') === 0);
+    const e = lines.findIndex((l) => l.indexOf('P2') === 0);
+    return lines.slice(s, e === -1 ? lines.length : e).join('\n');
+  }
+  function fullInput(over) {
+    return Object.assign({ left: false, right: false, up: false, down: false,
+      light: false, heavy: false, dash: false, throw: false, special: false }, over);
+  }
+  B.setMode('training');
+  B.stepFrames(120);
+  waitActionable();
+  B.debugSetPositions(430, 900);
+  B.setInjectedInput(fullInput({ light: true }));
+  B.stepFrames(1);
+  B.setInjectedInput(null);
+  B.stepFrames(4); // moveFrame 4 = light first active frame
+  let fd = p1Lines();
+  check('v4: light on-block shows -2f at first active frame', fd.indexOf('on-block -2f') !== -1,
+    fd.replace(/\n/g, ' | '));
+  B.stepFrames(20);
+  waitActionable();
+  B.debugSetPositions(430, 900);
+  B.setInjectedInput(fullInput({ heavy: true }));
+  B.stepFrames(1);
+  B.setInjectedInput(null);
+  B.stepFrames(10); // moveFrame 10 = heavy first active frame
+  fd = p1Lines();
+  check('v4: heavy on-block shows -8f at first active frame', fd.indexOf('on-block -8f') !== -1,
+    fd.replace(/\n/g, ' | '));
+
+  // --- v4: Throw connects at close range (beats guard) ---
+  let throwOk = false;
+  let throwDetail = '';
+  for (let attempt = 0; attempt < 4 && !throwOk; attempt++) {
+    waitActionable();
+    B.debugSetPositions(430, 470);
+    const hp0 = B.getSnapshot().p2.health;
+    B.setInjectedInput(fullInput({ throw: true }));
+    B.stepFrames(1);
+    B.setInjectedInput(null);
+    B.stepFrames(12);
+    const s = B.getSnapshot();
+    throwDetail = 'attempt ' + attempt + ' p2hp ' + hp0 + ' -> ' + s.p2.health;
+    if (s.p2.health < hp0) throwOk = true;
+    B.stepFrames(30);
+  }
+  check('v4: throw connects at close range', throwOk, throwDetail);
+
+  // --- v4: Echo Surge costs 50 meter, fires, and damages ---
+  let specialOk = false;
+  let specialDetail = '';
+  for (let attempt = 0; attempt < 4 && !specialOk; attempt++) {
+    waitActionable();
+    B.debugSetPositions(430, 500);
+    B.debugSetMeter(1, 100);
+    B.setInjectedInput(fullInput({ special: true }));
+    B.stepFrames(1);
+    const s1 = B.getSnapshot();
+    B.setInjectedInput(null);
+    const meterAfter = s1.p1.meter;
+    const specialEvent = s1.events.some((e) => e.type === 'special');
+    B.stepFrames(20);
+    const s2 = B.getSnapshot();
+    specialDetail = 'attempt ' + attempt + ' meter=' + meterAfter + ' event=' + specialEvent +
+      ' p2hp=' + s2.p2.health;
+    if (meterAfter === 50 && specialEvent && s2.p2.health < 100) specialOk = true;
+    B.stepFrames(30);
+  }
+  check('v4: Echo Surge costs 50 meter, fires, and damages', specialOk, specialDetail);
 
   // --- slow-mo replay ---
   B.stepFrames(60);
@@ -333,6 +426,53 @@ const MOBILE_SUITE = String.raw`(async function () {
   check('mobile: training mode runs', B.getRendererInfo().showBoxes === true);
   ov = B.getOverflow();
   check('mobile: training no h-overflow', ov.overflowX === false, JSON.stringify(ov));
+
+  // --- v4: full touch pad (9 buttons) fits 390x844, every target >= 44px ---
+  B.setMode('arcade');
+  B.stepFrames(130);
+  const btns = document.querySelectorAll('#touch-controls [data-action]');
+  let minSize = 999;
+  const sizes = [];
+  btns.forEach((b) => {
+    const r = b.getBoundingClientRect();
+    minSize = Math.min(minSize, r.width, r.height);
+    sizes.push(b.getAttribute('data-action') + ':' + Math.round(r.width) + 'x' + Math.round(r.height));
+  });
+  check('mobile: all 9 touch buttons present', btns.length === 9, 'count=' + btns.length);
+  check('mobile: every touch target >= 44px', minSize >= 44, 'min=' + minSize + ' ' + sizes.join(' '));
+  ov = B.getOverflow();
+  check('mobile: no h-overflow with 5-button action pad @390x844', ov.overflowX === false, JSON.stringify(ov));
+
+  // --- v4: touch throw works through the real input path ---
+  let mThrowOk = false;
+  let mThrowDetail = '';
+  for (let attempt = 0; attempt < 4 && !mThrowOk; attempt++) {
+    for (let i = 0; i < 180; i++) {
+      const s = B.getSnapshot();
+      if (s && !s.p1.airborne &&
+          (s.p1.state === 'idle' || s.p1.state === 'walkF' || s.p1.state === 'walkB' || s.p1.state === 'crouch')) break;
+      B.stepFrames(1);
+    }
+    B.debugSetPositions(430, 470);
+    const hp0 = B.getSnapshot().p2.health;
+    B.pressAction('throw', true);
+    B.stepFrames(1);
+    B.pressAction('throw', false);
+    B.stepFrames(12);
+    const s = B.getSnapshot();
+    mThrowDetail = 'attempt ' + attempt + ' p2hp ' + hp0 + ' -> ' + s.p2.health;
+    if (s.p2.health < hp0) mThrowOk = true;
+    B.stepFrames(30);
+  }
+  check('mobile: touch throw button throws', mThrowOk, mThrowDetail);
+
+  // --- v4: attract mode runs on mobile too ---
+  B.setMode('menu');
+  const ma = B.getAttractInfo();
+  B.stepAttract(30);
+  const ma2 = B.getAttractInfo();
+  check('mobile: attract mode active on menu', ma.active === true && ma2.frame >= ma.frame + 30,
+    JSON.stringify(ma) + ' -> ' + JSON.stringify(ma2));
 
   check('mobile: no page errors', B.errors.length === 0, B.errors.slice(0, 3).join('; '));
   return { results: results };
