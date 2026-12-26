@@ -41,7 +41,8 @@
   var HITSTOP_TECH = 4;           // impact freeze frames on a throw tech
   var HITSTOP_SPECIAL = 12;       // impact freeze frames on Echo Surge connect
   var MAX_PARTICLES = 80;         // cap on simultaneously live hit-spark particles
-  var THROW_TECH_WINDOW = 6;      // both fighters throwing within N frames tech cleanly
+  var THROW_TECH_WINDOW = 6;      // post-grab tech lock: defender may tech on
+                                  // frames 0..5 after grab contact (6 true frames)
   var SPECIAL_COST = 50;          // Echo Surge costs 50% of the 0-100 Echo Meter
   var METER_MAX = 100;
   // Echo Meter gains (deterministic integers, capped to [0, METER_MAX]).
@@ -150,6 +151,9 @@
     this.totalDamageDealt = 0;
     this.attacksThrown = 0;
     this.meter = 0;             // Echo Meter, 0-100, built from attacks/blocks/parries
+    this.grabHold = 0;          // attacker: frames left in the post-grab tech lock
+    this.grabbed = false;       // defender: held inside a throw tech lock
+    this.grabTimer = 0;         // defender: frames left to tech the grab
   }
 
   Fighter.prototype.reset = function (x, facing) {
@@ -166,6 +170,7 @@
     this.totalDamageDealt = 0;
     this.attacksThrown = 0;
     this.meter = 0;
+    this.grabHold = 0; this.grabbed = false; this.grabTimer = 0;
   };
 
   Fighter.prototype.hurtbox = function () {
@@ -292,6 +297,17 @@
     // and the frame counter keep advancing above so sparks stay alive.
     if (this.hitstopFrames > 0) {
       this.hitstopFrames--;
+      return this.snapshot();
+    }
+
+    // P0-1: post-grab tech lock. A connected throw enters a grab lock of
+    // THROW_TECH_WINDOW frames instead of resolving damage instantly, so the
+    // defender gets a true 6-frame tech lock (frames 0..5 after contact) to
+    // press Throw and tech. Both fighters are frozen while the lock runs.
+    if (this.p1.grabHold > 0 || this.p2.grabHold > 0) {
+      this.stepGrabLock(in1 || {}, in2 || {});
+      this.updateFacing();
+      this.checkRoundEnd();
       return this.snapshot();
     }
 
@@ -498,6 +514,9 @@
       f.hitConnected = true; // neither throw may connect later
       f.parryActive = false;
       f.comboCount = 0;
+      f.grabHold = 0;
+      f.grabbed = false;
+      f.grabTimer = 0;
       f.meter = clamp(f.meter + METER_TECH, 0, METER_MAX);
     }
     var dx = b.x - a.x;
@@ -650,7 +669,12 @@
   //   never triggers against a throw; parry-active dashers get grabbed).
   // - Whiffs on airborne opponents and on late (post-parry) dash
   //   frames, which carry the defender out of grab range.
-  // - Techs cleanly when both fighters threw within THROW_TECH_WINDOW frames.
+  // - P0-1: on contact the throw enters a GRAB LOCK of THROW_TECH_WINDOW
+  //   frames instead of dealing damage instantly. The defender may press
+  //   Throw on any of those frames (frames 0..5 after contact; frame 0 is
+  //   the contact frame itself, handled by the pre-contact check in
+  //   startAttack) to tech cleanly. If the lock expires, completeThrow
+  //   applies the full damage, knockback and Echo Meter gain.
   Match.prototype.resolveThrow = function (attacker, defender, hb, m) {
     if (defender.airborne) return; // whiffs on airborne opponents
     if (defender.state === STATE.DASH && !defender.parryActive) return; // late dash evades
@@ -670,7 +694,53 @@
       return;
     }
 
+    // Grab contact: freeze both fighters inside the post-grab tech lock.
+    // No damage yet; the throw completes only if the lock expires.
     attacker.hitConnected = true;
+    attacker.grabHold = THROW_TECH_WINDOW;
+    defender.grabbed = true;
+    // The contact frame itself is gap 0 (techable pre-contact via
+    // startAttack), so the lock covers the following THROW_TECH_WINDOW - 1
+    // frames: gaps 1..5. Gap 6+ is too late and the throw completes.
+    defender.grabTimer = THROW_TECH_WINDOW - 1;
+    defender.state = STATE.HITSTUN;
+    defender.stunFrames = THROW_TECH_WINDOW;
+    defender.stateFrame = 0;
+    defender.vx = 0;
+    defender.blocking = false;
+    defender.crouching = false;
+    defender.parryActive = false;
+  };
+
+  // Advance the post-grab tech lock by one frame (called from step while
+  // either fighter holds a grab lock). The defender techs by pressing Throw
+  // on any frame with grabTimer remaining; otherwise the throw completes
+  // when the attacker's grabHold runs out.
+  Match.prototype.stepGrabLock = function (in1, in2) {
+    var attacker = this.p1.grabHold > 0 ? this.p1 : this.p2;
+    var defender = attacker === this.p1 ? this.p2 : this.p1;
+    var defInput = attacker === this.p1 ? in2 : in1;
+    if (defender.grabTimer > 0 && defInput.throw) {
+      this.techThrows(attacker, defender,
+        (attacker.x + defender.x) / 2, Math.max(attacker.y, defender.y) + 50);
+      return;
+    }
+    if (defender.grabTimer > 0) defender.grabTimer--;
+    attacker.grabHold--;
+    if (attacker.grabHold <= 0) {
+      attacker.grabHold = 0;
+      this.completeThrow(attacker, defender);
+    }
+  };
+
+  // The tech lock expired: the throw completes cleanly with full damage,
+  // knockback, hitstop and Echo Meter gain.
+  Match.prototype.completeThrow = function (attacker, defender) {
+    var m = MOVES.throw;
+    var contactX = (attacker.x + defender.x) / 2;
+    var contactY = Math.max(attacker.y, defender.y) + 50;
+    defender.grabbed = false;
+    defender.grabTimer = 0;
     defender.health = Math.max(0, defender.health - m.damage);
     defender.state = STATE.HITSTUN;
     defender.stunFrames = m.hitstun;
@@ -814,6 +884,7 @@
       parryActive: f.parryActive, comboCount: f.comboCount,
       attacksThrown: f.attacksThrown, totalDamageDealt: f.totalDamageDealt,
       meter: f.meter,
+      grabHold: f.grabHold, grabbed: f.grabbed, grabTimer: f.grabTimer,
       hurtbox: f.hurtbox(), hitbox: f.hitbox()
     };
   }

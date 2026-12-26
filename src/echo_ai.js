@@ -88,6 +88,7 @@
     var entries = [
       ['Dash-Jab', profile.dashJabRatio],
       ['Jump-In', profile.jumpInRatio],
+      ['Light-Spam', profile.lightRatio || 0],
       ['Heavy-Spam', profile.heavyRatio],
       ['Turtle', profile.blockRatio],
       ['Throw-Spam', profile.throwRatio || 0],

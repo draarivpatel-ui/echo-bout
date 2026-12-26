@@ -38,6 +38,25 @@
     KeyQ: 'special', KeyI: 'special'
   };
   var ONE_BUTTON_KEYS = { Space: true, KeyJ: true, KeyZ: true, Enter: true };
+  var SCROLL_KEYS = { Space: true, ArrowUp: true, ArrowDown: true, ArrowLeft: true, ArrowRight: true };
+
+  // P2-6: during active gameplay, Space and the arrow keys must not scroll
+  // the page (critical inside iframes). When focus sits inside an
+  // interactive control (button, input, select, summary, textarea, or a
+  // link with href), native key behavior is preserved so keyboard
+  // accessibility on menus and buttons stays fully intact.
+  function shouldPreventScrollKey(e, gameplayActive) {
+    if (!gameplayActive) return false;
+    if (!SCROLL_KEYS[e.code] && e.key !== ' ') return false;
+    if (typeof document !== 'undefined' && document.activeElement) {
+      var el = document.activeElement;
+      var tag = (el.tagName || '').toLowerCase();
+      if (tag === 'button' || tag === 'input' || tag === 'select' ||
+          tag === 'summary' || tag === 'textarea') return false;
+      if (tag === 'a' && el.getAttribute && el.getAttribute('href')) return false;
+    }
+    return true;
+  }
 
   function InputManager() {
     this.held = {};        // action -> bool (directions may be held)
@@ -45,11 +64,14 @@
     this.oneButton = false;
     this.padPrev = {};
     this.enabled = true;
+    this.gameplayActive = null; // set by App: () => true during live play
   }
 
   InputManager.prototype.attach = function (target) {
     var self = this;
     target.addEventListener('keydown', function (e) {
+      var active = typeof self.gameplayActive === 'function' ? self.gameplayActive() : false;
+      if (shouldPreventScrollKey(e, active)) e.preventDefault();
       if (e.repeat) { if (KEY_MAP[e.code]) e.preventDefault(); return; }
       if (KEY_MAP[e.code]) {
         e.preventDefault();
@@ -113,9 +135,18 @@
   // 2 (X) -> dash/parry, 3 (Y) -> jump, 4 (LB) -> throw, 5 (RB) -> special.
   // In 1-button mode A is the one button.
   InputManager.prototype.pollGamepad = function () {
-    if (!global.navigator || !navigator.getGamepads) return;
+    // P1-3: guard the API itself, then wrap the call in try/catch. A strict
+    // cross-origin iframe (Permissions-Policy) can raise a SecurityError
+    // from getGamepads(); polling must never crash the game loop.
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
     var self = this;
-    var pads = navigator.getGamepads();
+    var pads;
+    try {
+      pads = navigator.getGamepads();
+    } catch (_) {
+      return;
+    }
+    if (!pads) return;
     for (var i = 0; i < pads.length; i++) {
       var pad = pads[i];
       if (!pad || !pad.connected) continue;
@@ -213,6 +244,11 @@
     this.attractAI2 = null;
     this.attractActive = false;
     this._boundFrame = this.frame.bind(this);
+    // P2-6: scroll-key suppression is only armed during live gameplay.
+    var self = this;
+    this.input.gameplayActive = function () {
+      return self.mode !== 'menu' && self.appState === 'playing' && !self.paused;
+    };
   }
 
   App.prototype.start = function () {
@@ -665,15 +701,27 @@
           ' dmg=' + m.damage + ' reach=' + m.reach);
         if (f.move === 'throw') {
           lines.push('  on-block n/a (unblockable command grab)');
+          // P1-4: advertise the TRUE effective reach and tech timing.
+          lines.push('  tech 6f post-grab; reach ~60px effective');
         } else {
           // P1-1 fix: true on-block advantage = defender blockstun minus the
           // attacker's remaining full move (startup + active + recovery).
           // Light shows -2f and Heavy shows -8f at their first active frame.
           var onBlock = m.blockstun - (m.startup + m.active + m.recovery - f.moveFrame);
           lines.push('  on-block ' + (onBlock >= 0 ? '+' : '') + onBlock + 'f (neg = punishable)');
+          if (f.move === 'special') {
+            // P1-4: the lunge drift extends the nominal 78px box reach.
+            lines.push('  lunge: effective reach ~95px');
+          }
         }
       } else if (f.state === Engine.STATE.HITSTUN || f.state === Engine.STATE.BLOCKSTUN) {
         lines.push('  stun ' + f.stateFrame + 'f');
+      } else if (f.state === Engine.STATE.DASH) {
+        // P1-5: show the live parry-active timing (a strike's startup eats
+        // into the 8-frame parry stance, so dash late and it is too late).
+        lines.push(f.parryActive ?
+          '  parry ACTIVE (first ' + Engine.PARRY_WINDOW + ' dash frames)' :
+          '  dash (parry window spent)');
       }
       lines.push('  x=' + f.x.toFixed(1) + ' y=' + f.y.toFixed(1) +
         ' dist=' + Math.abs(s.p1.x - s.p2.x).toFixed(1));

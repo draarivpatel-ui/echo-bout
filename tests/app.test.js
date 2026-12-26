@@ -290,10 +290,10 @@ test('sw.js cache pruning is scoped to echo-bout-* caches only', () => {
     'only deletes caches prefixed with echo-bout-');
 });
 
-test('sw.js cache version is bumped to v6', () => {
+test('sw.js cache version is bumped to v7', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v6'/.test(sw), 'cache name is echo-bout-v6');
-  assert.ok(!/'echo-bout-v5'/.test(sw), 'old v5 cache name gone');
+  assert.ok(/'echo-bout-v7'/.test(sw), 'cache name is echo-bout-v7');
+  assert.ok(!/'echo-bout-v6'/.test(sw), 'old v6 cache name gone');
 });
 
 test('sw.js calls event.waitUntil synchronously during fetch dispatch (P2-1)', () => {
@@ -649,4 +649,150 @@ test('app.js exposes attract + debug test hooks for headless verification', () =
   assert.ok(/stepAttract:\s*function/.test(appSrc), 'stepAttract hook');
   assert.ok(/debugSetPositions/.test(appSrc), 'debugSetPositions hook');
   assert.ok(/debugSetMeter/.test(appSrc), 'debugSetMeter hook');
+});
+
+// ------------------------------- v5: P1-3 iframe-safe gamepad polling
+// Extract the real InputManager + pollGamepad from app.js and drive them
+// with a mock navigator whose getGamepads() throws a SecurityError, the
+// way a strict cross-origin iframe (Permissions-Policy) can behave.
+function loadInputManagerWithPoll(nav) {
+  const ctor = appSrc.match(/function InputManager\(\)\s*\{[\s\S]*?\n  \}/);
+  const poll = appSrc.match(/InputManager\.prototype\.pollGamepad\s*=\s*function[\s\S]*?\n  \};/);
+  assert.ok(ctor && poll, 'InputManager + pollGamepad extracted from app.js');
+  const factory = new Function('navigator', ctor[0] + '\n' + poll[0] + '\nreturn InputManager;');
+  return factory(nav);
+}
+
+test('P1-3: pollGamepad survives a throwing getGamepads() without crashing', () => {
+  const throwingNav = {
+    getGamepads: () => { throw new Error('SecurityError: Permissions-Policy gamepad'); }
+  };
+  const IM = loadInputManagerWithPoll(throwingNav);
+  const im = new IM();
+  assert.doesNotThrow(() => im.pollGamepad(), 'SecurityError must not escape pollGamepad');
+  assert.doesNotThrow(() => im.pollGamepad(), 'repeated polls stay safe');
+  assert.deepEqual(im.held, {}, 'no input state written on failure');
+  assert.deepEqual(im.justPressed, {}, 'no edge state written on failure');
+});
+
+test('P1-3: pollGamepad returns early when the Gamepad API is missing', () => {
+  const IM = loadInputManagerWithPoll({}); // no getGamepads at all
+  const im = new IM();
+  assert.doesNotThrow(() => im.pollGamepad(), 'missing API is a no-op');
+});
+
+test('P1-3: pollGamepad still reads a working pad (no regression)', () => {
+  const buttons = [];
+  for (let i = 0; i < 16; i++) buttons.push({ pressed: false });
+  buttons[0] = { pressed: true }; // A -> light
+  buttons[4] = { pressed: true }; // LB -> throw
+  const workingNav = { getGamepads: () => [{ connected: true, buttons, axes: [0, 0] }] };
+  const IM = loadInputManagerWithPoll(workingNav);
+  const im = new IM();
+  im.pollGamepad();
+  assert.equal(im.justPressed.light, true, 'button 0 still maps to light');
+  assert.equal(im.justPressed.throw, true, 'button 4 still maps to throw');
+  assert.equal(im.held.light, true, 'held state written');
+});
+
+// ------------------------------- v5: P2-6 iframe scroll-key suppression
+// Extract the real input chunk (KEY_MAP, scroll guard, InputManager,
+// attach) from app.js and fire synthetic key events through it.
+function loadInputManagerWithAttach(activeElement) {
+  const chunk = appSrc.match(
+    /var KEY_MAP = \{[\s\S]*?InputManager\.prototype\.attach = function \(target\) \{[\s\S]*?\n  \};/);
+  assert.ok(chunk, 'input chunk extracted from app.js');
+  const doc = { activeElement: activeElement || null };
+  const factory = new Function('document', chunk[0] + '\nreturn InputManager;');
+  return factory(doc);
+}
+
+function mockKeyTarget() {
+  const listeners = {};
+  return {
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    fire: (type, ev) => { if (listeners[type]) listeners[type](ev); }
+  };
+}
+
+function keyEvent(code, key) {
+  return {
+    code, key: key || '', repeat: false, prevented: false,
+    preventDefault: function () { this.prevented = true; }
+  };
+}
+
+test('P2-6: Space is preventDefault-ed during active gameplay (no page scroll)', () => {
+  const IM = loadInputManagerWithAttach(null);
+  const im = new IM();
+  im.gameplayActive = () => true;
+  const t = mockKeyTarget();
+  im.attach(t);
+  const ev = keyEvent('Space', ' ');
+  t.fire('keydown', ev);
+  assert.equal(ev.prevented, true, 'Space cannot scroll during a live match');
+});
+
+test('P2-6: arrow keys are prevented during active gameplay', () => {
+  const IM = loadInputManagerWithAttach(null);
+  const im = new IM();
+  im.gameplayActive = () => true;
+  const t = mockKeyTarget();
+  im.attach(t);
+  for (const code of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+    const ev = keyEvent(code);
+    t.fire('keydown', ev);
+    assert.equal(ev.prevented, true, code + ' cannot scroll during a live match');
+  }
+});
+
+test('P2-6: Space keeps native activation on a focused button (accessibility intact)', () => {
+  const IM = loadInputManagerWithAttach({ tagName: 'BUTTON' });
+  const im = new IM();
+  im.gameplayActive = () => true;
+  const t = mockKeyTarget();
+  im.attach(t);
+  const ev = keyEvent('Space', ' ');
+  t.fire('keydown', ev);
+  assert.equal(ev.prevented, false, 'focused button must still receive Space');
+});
+
+test('P2-6: focus inside input, select, summary, textarea or link keeps native keys', () => {
+  const els = [
+    { tagName: 'INPUT' },
+    { tagName: 'SELECT' },
+    { tagName: 'SUMMARY' },
+    { tagName: 'TEXTAREA' },
+    { tagName: 'A', getAttribute: (n) => (n === 'href' ? './x' : null) }
+  ];
+  for (const el of els) {
+    const IM = loadInputManagerWithAttach(el);
+    const im = new IM();
+    im.gameplayActive = () => true;
+    const t = mockKeyTarget();
+    im.attach(t);
+    const ev = keyEvent('Space', ' ');
+    t.fire('keydown', ev);
+    assert.equal(ev.prevented, false, el.tagName + ' keeps native Space behavior');
+  }
+});
+
+test('P2-6: no scroll suppression outside gameplay (menus behave natively)', () => {
+  const IM = loadInputManagerWithAttach(null);
+  const im = new IM();
+  im.gameplayActive = () => false; // menu / paused
+  const t = mockKeyTarget();
+  im.attach(t);
+  const ev = keyEvent('Space', ' ');
+  t.fire('keydown', ev);
+  assert.equal(ev.prevented, false, 'Space scrolls natively when not playing');
+});
+
+test('P2-6: app.js arms the scroll guard only during live play', () => {
+  assert.ok(/this\.input\.gameplayActive = function/.test(appSrc), 'gameplayActive wired');
+  const m = appSrc.match(/this\.input\.gameplayActive = function \(\) \{([\s\S]*?)\};/);
+  assert.ok(m, 'gameplayActive body found');
+  assert.ok(/mode !== 'menu'/.test(m[1]), 'guard requires a non-menu mode');
+  assert.ok(/appState === 'playing'/.test(m[1]), 'guard requires the playing state');
+  assert.ok(/!self\.paused|!\.paused/.test(m[1]), 'guard respects pause');
 });

@@ -773,13 +773,115 @@ test('throw: both fighters throwing on the same frame tech cleanly', () => {
   assert.notEqual(m.p2.state, Engine.STATE.ATTACK, 'both throws cancelled');
 });
 
-test('throw: tech window is 6 frames (7 frames apart does not tech)', () => {
+// ============================================ v5: P0-1 true 6-frame tech window
+// Adversarial probe: p1 (or p2) throws at close range; pass 1 discovers the
+// exact grab-contact frame, pass 2 replays with the defender pressing Throw
+// exactly `gap` frames AFTER contact. Returns the outcome plus live fighters.
+function throwTechProbe(gap, opts) {
+  opts = opts || {};
+  const p1x = opts.p1x != null ? opts.p1x : 430;
+  const p2x = opts.p2x != null ? opts.p2x : 470;
+  const attackerIsP1 = opts.attackerIsP1 !== false;
+  const startIn1 = attackerIsP1 ? input({ throw: true }) : blank();
+  const startIn2 = attackerIsP1 ? blank() : input({ throw: true });
+  // Pass 1: find the connect frame offset (frames after throw start).
+  const m0 = fightMatch({ p1x, p2x });
+  m0.step(startIn1, startIn2);
+  let connectAt = -1;
+  for (let i = 1; i <= 12; i++) {
+    m0.step(blank(), blank());
+    const holder = attackerIsP1 ? m0.p1 : m0.p2;
+    if (holder.grabHold > 0) { connectAt = i; break; }
+  }
+  assert.ok(connectAt > 0, 'throw connected at close range');
+  // Pass 2: replay with the defender pressing Throw at connectAt + gap.
+  const m = fightMatch({ p1x, p2x });
+  m.step(startIn1, startIn2);
+  const atk = attackerIsP1 ? m.p1 : m.p2;
+  const def = attackerIsP1 ? m.p2 : m.p1;
+  const hp0 = def.health;
+  let result = 'none';
+  for (let i = 1; i <= connectAt + gap + 40; i++) {
+    const press = i === connectAt + gap;
+    const dIn = press ? input({ throw: true }) : blank();
+    const s = attackerIsP1 ? m.step(blank(), dIn) : m.step(dIn, blank());
+    if (s.events.some((e) => e.type === 'throwTech')) { result = 'tech'; break; }
+    if (s.events.some((e) => e.type === 'throw')) { result = 'thrown'; break; }
+  }
+  return { result, m, atk, def, hp0, connectAt };
+}
+
+test('P0-1: defender pressing Throw at gaps 0,1,2,3,4,5 frames AFTER grab contact ALL tech', () => {
+  for (let gap = 0; gap <= 5; gap++) {
+    const r = throwTechProbe(gap);
+    assert.equal(r.result, 'tech', 'gap ' + gap + ' frames after grab contact must tech');
+    assert.equal(r.def.health, r.hp0, 'tech deals zero damage at gap ' + gap);
+    assert.equal(r.atk.health, 100, 'attacker unharmed at gap ' + gap);
+  }
+});
+
+test('P0-1: gap 6 and 7+ frames after contact is too late: the throw completes cleanly', () => {
+  for (const gap of [6, 7, 9]) {
+    const r = throwTechProbe(gap);
+    assert.equal(r.result, 'thrown', 'gap ' + gap + ' frames after contact must NOT tech');
+    assert.equal(r.def.health, r.hp0 - Engine.MOVES.throw.damage,
+      'full throw damage when the window expires (gap ' + gap + ')');
+  }
+});
+
+test('P0-1: tech window is symmetric when P2 is the attacker', () => {
+  for (let gap = 0; gap <= 5; gap++) {
+    const r = throwTechProbe(gap, { attackerIsP1: false });
+    assert.equal(r.result, 'tech', 'mirrored gap ' + gap + ' must tech');
+    assert.equal(r.def.health, r.hp0, 'mirrored tech deals zero damage at gap ' + gap);
+  }
+  assert.equal(throwTechProbe(7, { attackerIsP1: false }).result, 'thrown',
+    'mirrored gap 7 must be thrown');
+});
+
+test('P0-1: grab lock freezes both fighters and deals no damage during the window', () => {
   const m = fightMatch({ p1x: 430, p2x: 470 });
-  m.step(input({ throw: true }), blank()); // p1 throws on frame 0
-  for (let i = 0; i < 7; i++) m.step(blank(), blank());
-  m.step(blank(), input({ throw: true })); // p2 throws 7 frames later
-  const events = collectEvents(m, blank(), blank(), 25);
-  assert.ok(!events.some((e) => e.type === 'throwTech'), 'no tech outside the 6-frame window');
+  m.step(input({ throw: true }), blank());
+  let guard = 0;
+  while (m.p1.grabHold === 0 && guard++ < 10) m.step(blank(), blank());
+  assert.ok(m.p1.grabHold > 0, 'grab lock armed on contact');
+  assert.ok(m.p2.grabbed, 'defender flagged as grabbed');
+  const x1 = m.p1.x, x2 = m.p2.x, hp2 = m.p2.health;
+  for (let i = 0; i < 3; i++) m.step(blank(), blank());
+  assert.equal(m.p2.health, hp2, 'no damage during the tech window');
+  assert.equal(m.p1.x, x1, 'attacker frozen during grab lock');
+  assert.equal(m.p2.x, x2, 'defender frozen during grab lock');
+});
+
+test('P0-1: a tech resets both to neutral, pushes them apart and rewards meter', () => {
+  const r = throwTechProbe(3);
+  assert.equal(r.result, 'tech');
+  assert.equal(r.m.p1.state, Engine.STATE.IDLE, 'attacker reset to neutral');
+  assert.equal(r.m.p2.state, Engine.STATE.IDLE, 'defender reset to neutral');
+  assert.ok(r.m.p1.meter > 0 && r.m.p2.meter > 0, 'both fighters gain tech meter');
+  const dist = Math.abs(r.m.p2.x - r.m.p1.x);
+  assert.ok(dist >= Engine.FIGHTER_HALF_WIDTH * 2, 'mutual pushback separates fighters: ' + dist);
+});
+
+test('P0-1: an unteched throw completes with damage, hitstun, hitstop and Echo Meter', () => {
+  const r = throwTechProbe(8);
+  assert.equal(r.result, 'thrown');
+  assert.equal(r.def.health, r.hp0 - Engine.MOVES.throw.damage);
+  assert.equal(r.def.state, Engine.STATE.HITSTUN, 'defender in hitstun after completion');
+  assert.ok(r.m.hitstopFrames > 0, 'impact hitstop armed on completion');
+  assert.ok(r.atk.meter > 0, 'attacker gained Echo Meter');
+  assert.ok(r.atk.totalDamageDealt >= Engine.MOVES.throw.damage, 'damage tracked');
+});
+
+test('P0-1: pre-contact tech still works (defender throws during attacker startup)', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  m.step(input({ throw: true }), blank()); // p1 throw starts
+  m.step(blank(), blank());                 // startup frame 1
+  const s2 = m.step(blank(), input({ throw: true })); // p2 throws during startup
+  const events = s2.events.concat(collectEvents(m, blank(), blank(), 25));
+  assert.ok(events.some((e) => e.type === 'throwTech'), 'startup tech still fires');
+  assert.equal(m.p1.health, 100);
+  assert.equal(m.p2.health, 100);
 });
 
 test('throw: tech within the window when the second throw starts', () => {

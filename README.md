@@ -25,7 +25,7 @@ This is an AI-assisted entry. All game code in this repo is original and written
 | Mode | What it is |
 |---|---|
 | **Echo Arcade** | 3 escalating rounds across 3 arenas: *Sunlit Courtyard*, *Neon Dojo*, *Clockwork Rooftop*. Round 2+ is the Echo trained on your previous round. |
-| **Training Lab** | Color-coded hurtboxes (blue/red) and hitboxes (yellow), live frame-data readout (startup/active/recovery, true on-block advantage), and instant **slow-mo replay** (press `R`). |
+| **Training Lab** | Color-coded hurtboxes (blue/red) and hitboxes (yellow), live frame-data readout (startup/active/recovery, true on-block advantage, effective reach notes: Throw ~60px, Echo Surge ~95px with lunge, live parry-active timing), and instant **slow-mo replay** (press `R`). |
 | **Guided Judge Demo** | One click runs a fully deterministic AI-vs-Echo exhibition bout. Same result every time, ideal for judges. |
 
 ## Controls
@@ -38,9 +38,9 @@ This is an AI-assisted entry. All game code in this repo is original and written
 | Standing guard (hold back; stops lights, **loses to heavies**) | hold away | hold away | hold away on D-pad |
 | Light Strike | `J` or `Z` | `A` (button 0) | `L` button |
 | Heavy Strike | `K` or `X` | `B` (button 1) | `H` button |
-| Dash / Parry (parry window: first 8 frames) | `L` or `C` | `X` (button 2) | `D` button |
-| **Throw** (unblockable grab) | `E` or `U` | `LB` (button 4) | `T` button |
-| **Echo Surge** (costs 50% Echo Meter) | `Q` or `I` | `RB` (button 5) | `S` button |
+| Dash / Parry (parry stance: first 8 dash frames; a strike's startup eats into the window, so vs a 4f-startup Light dash within ~4f) | `L` or `C` | `X` (button 2) | `D` button |
+| **Throw** (unblockable grab; true 6-frame tech window after grab contact, frames 0-5; effective reach ~60px) | `E` or `U` | `LB` (button 4) | `T` button |
+| **Echo Surge** (costs 50% Echo Meter; effective reach ~95px with lunge drift) | `Q` or `I` | `RB` (button 5) | `S` button |
 | Pause / Resume | `P` | - | HUD Pause button |
 | Replay / Restart | `R` | - | HUD Replay button |
 | Mute / Unmute | `M` | - | HUD Sound button |
@@ -56,9 +56,9 @@ hold back = standing guard, hold down = crouch-block.
 
 - **Light (high)**: stopped by any guard.
 - **Heavy (low)**: blows through standing guard; only crouch-block or a parry stops it.
-- **Parry**: dash within 8 frames of an incoming strike to negate it and put the attacker in 26 frames of punish recovery.
-- **Throw**: unblockable close-range grab. Beats standing guard, crouch-block, and parry stance (the parry punish never triggers against a throw). Whiffs on airborne opponents and on late (post-parry) dash frames. If both fighters throw within a 6-frame window, the throws **tech** cleanly: no damage, both reset to neutral.
-- **Echo Surge**: lunging low signature strike (8/4/16, 18 damage, 12f impact hitstop). Costs 50% of the Echo Meter; crouch-block stops it (4 chip), standing guard loses to it.
+- **Parry**: dash within 8 frames of an incoming strike to negate it and put the attacker in 26 frames of punish recovery. The parry stance covers the first 8 dash frames, but the attacker's startup consumes part of that window: against a Light (4f startup) you must dash within roughly 4 frames of the strike, and against a Heavy (10f startup) even earlier. The Training Lab readout shows `parry ACTIVE` while the stance is live.
+- **Throw**: unblockable close-range grab. Beats standing guard, crouch-block, and parry stance (the parry punish never triggers against a throw). Whiffs on airborne opponents and on late (post-parry) dash frames. On contact the throw enters a **true 6-frame grab lock** (frames 0-5 after contact): if the defender presses Throw at any point in that window the throw **techs** cleanly (zero damage, mutual pushback, `THROW TECH!` callout); if the window expires the throw completes with full damage, knockback, and Echo Meter gain. Nominal box reach is 44px, but the defender's hurtbox overlap makes the effective reach ~60px.
+- **Echo Surge**: lunging low signature strike (8/4/16, 18 damage, 12f impact hitstop). Costs 50% of the Echo Meter; crouch-block stops it (4 chip), standing guard loses to it. Nominal reach is 78px, but the startup lunge drift extends the effective reach to ~95px.
 
 ### Echo Meter and combos
 
@@ -70,7 +70,7 @@ hold back = standing guard, hold down = crouch-block.
 
 - Deterministic 60 Hz fixed-timestep simulation, fully unit-tested headlessly
 - Reactive Echo Ghost AI trained from your own play patterns between rounds, now including throw and Echo Surge habits
-- Throw (unblockable command grab with a 6-frame tech window) and Echo Surge special (50% meter cost, lunging low strike, big hitstop)
+- Throw (unblockable command grab with a true 6-frame post-grab tech window, frames 0-5 after contact) and Echo Surge special (50% meter cost, lunging low strike, big hitstop)
 - Deterministic Echo Meter built from attacks, blocks, and parries
 - Deterministic combo damage scaling with on-canvas combo counters and event callouts
 - Hitstop impact freeze frames (5f light / 8f heavy / 12f surge / 7f throw / 3f block) for weighty combat
@@ -92,7 +92,7 @@ hold back = standing guard, hold down = crouch-block.
 - HUD buttons and all 9 touch controls >= 44x44px on mobile with >= 3.5:1 border contrast and visible focus outlines
 - HTML5 Gamepad API support (including LB throw / RB surge)
 - Multi-touch virtual controls on mobile (D-pad + 5-button action pad)
-- PWA: offline-capable via service worker (`echo-bout-v6` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
+- PWA: offline-capable via service worker (`echo-bout-v7` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
 - Zero external URLs, zero CDN dependencies, zero npm dependencies
 
 ## Run It
@@ -105,13 +105,13 @@ No build step, no dependencies, no network:
 ## Develop
 
 ```sh
-npm test        # 212 deterministic unit tests (node --test tests/)
+npm test        # 233 deterministic unit tests (node --test tests/)
 npm run check   # syntax check all JS + static hygiene (0 external URLs, 0 em/en dashes, .nojekyll, LICENSE)
 npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge, frame data, modes, pause, replay, touch targets, overflow, console errors)
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 80, `tests/app.test.js` 70, `tests/echo.test.js` 27, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13.
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run
@@ -128,7 +128,7 @@ src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free), throw/
 src/audio.js          procedural Web Audio SFX (seeded mulberry32 noise, lazy init)
 src/renderer.js       canvas renderer: 3 arenas, layered fighters, HUD + Echo Meter, callouts, FX
 src/app.js            input (keyboard/gamepad/touch/1-button), modes, attract mode, loop, replay, pause
-sw.js                 offline cache echo-bout-v6 (http/https only, navigation-only fallback)
+sw.js                 offline cache echo-bout-v7 (http/https only, navigation-only fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages

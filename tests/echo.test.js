@@ -340,6 +340,62 @@ test('profileToDisplay surfaces Throw-Spam and Surge-Spam habits', () => {
   assert.equal(text, 'Adapting to: Throw-Spam 40% · Surge-Spam 30%');
 });
 
+// ------------------------------------- v5: P0-2 every dominant habit displays
+test('P0-2: Light-spam profile displays Light-Spam, not Balanced', () => {
+  const text = EchoAI.profileToDisplay({
+    dashJabRatio: 0, jumpInRatio: 0, lightRatio: 1.0, heavyRatio: 0,
+    blockRatio: 0, throwRatio: 0, specialRatio: 0, aggression: 0.9
+  });
+  assert.equal(text, 'Adapting to: Light-Spam 100%');
+});
+
+test('P0-2: Heavy-spam profile displays Heavy-Spam', () => {
+  const text = EchoAI.profileToDisplay({
+    dashJabRatio: 0, jumpInRatio: 0, lightRatio: 0, heavyRatio: 1.0,
+    blockRatio: 0, throwRatio: 0, specialRatio: 0, aggression: 0.9
+  });
+  assert.equal(text, 'Adapting to: Heavy-Spam 100%');
+});
+
+test('P0-2: Guard-heavy profile displays Turtle as the dominant label', () => {
+  const text = EchoAI.profileToDisplay({
+    dashJabRatio: 0, jumpInRatio: 0, lightRatio: 0.1, heavyRatio: 0,
+    blockRatio: 0.9, throwRatio: 0, specialRatio: 0, aggression: 0.2
+  });
+  assert.equal(text, 'Adapting to: Turtle 90% · Light-Spam 10%');
+});
+
+test('P0-2: Throw-spam profile displays Throw-Spam', () => {
+  const text = EchoAI.profileToDisplay({
+    dashJabRatio: 0, jumpInRatio: 0, lightRatio: 0, heavyRatio: 0,
+    blockRatio: 0, throwRatio: 1.0, specialRatio: 0, aggression: 0.9
+  });
+  assert.equal(text, 'Adapting to: Throw-Spam 100%');
+});
+
+test('P0-2: Balanced profile still falls back to Balanced', () => {
+  // No habit above the 0.05 display threshold: a passive, mixed round.
+  const text = EchoAI.profileToDisplay({
+    dashJabRatio: 0.02, jumpInRatio: 0.01, lightRatio: 0.04, heavyRatio: 0.03,
+    blockRatio: 0.02, throwRatio: 0.01, specialRatio: 0, aggression: 0.5
+  });
+  assert.equal(text, 'Adapting to: Balanced 50%');
+});
+
+test('P0-2: lightRatio is tracked from a real light-spam round and displayed', () => {
+  const rec = new Engine.RoundRecorder(1);
+  for (let k = 1; k <= 300; k++) {
+    const inp = blank();
+    if (k % 10 === 0) inp.light = true; // pure light spam
+    rec.record(inp, fakeFighter(430), fakeFighter(490));
+  }
+  const p = EchoAI.analyzeHabits(rec);
+  assert.equal(p.lightRatio, 1.0, 'all attacks are lights');
+  const text = EchoAI.profileToDisplay(p);
+  assert.ok(text.indexOf('Light-Spam') !== -1, 'display names Light-Spam: ' + text);
+  assert.ok(text.indexOf('Balanced') === -1, 'no misleading Balanced label: ' + text);
+});
+
 test('blankInput includes throw and special keys', () => {
   const inp = EchoAI.blankInput();
   assert.equal(inp.throw, false);

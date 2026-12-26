@@ -235,10 +235,10 @@ test('P1: reduced motion never touches the deterministic simulation', () => {
 });
 
 // ---------------------------------------------------- SW cache version bump
-test('SW: cache version is echo-bout-v6 with navigation-only fallback intact', () => {
+test('SW: cache version is echo-bout-v7 with navigation-only fallback intact', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v6'/.test(sw), 'cache name is echo-bout-v6');
-  assert.ok(!/'echo-bout-v5'/.test(sw), 'old v5 cache name gone');
+  assert.ok(/'echo-bout-v7'/.test(sw), 'cache name is echo-bout-v7');
+  assert.ok(!/'echo-bout-v6'/.test(sw), 'old v6 cache name gone');
   assert.ok(/event\.request\.mode\s*===\s*'navigate'/.test(sw), 'navigation-only fallback kept');
   assert.ok(/k\.indexOf\('echo-bout-'\)\s*===\s*0/.test(sw), 'scoped cache pruning kept');
 });
