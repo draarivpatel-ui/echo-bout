@@ -353,13 +353,15 @@
         m = MOVES[f.move];
         // slight forward drift on startup
         if (f.moveFrame <= m.startup) f.x += f.facing * m.moveForward;
+        // P2-3 fix: emit whiff at the active -> recovery transition (the first
+        // recovery frame) instead of waiting until recovery -> idle. This makes
+        // whiff audio fire the instant the hitbox disappears, not 17 frames
+        // later for Heavy (283 ms delay at 60 Hz).
+        if (f.moveFrame === m.startup + m.active && !f.hitConnected) {
+          this.emit('whiff', { id: f.id, move: f.move });
+          f.meter = clamp(f.meter + METER_WHIFF, 0, METER_MAX);
+        }
         if (f.moveFrame >= m.startup + m.active + m.recovery) {
-          // Dedicated whiff event: fired ONLY when the attack finished its
-          // active frames without connecting (no hit, block, parry or tech).
-          if (!f.hitConnected) {
-            this.emit('whiff', { id: f.id, move: f.move });
-            f.meter = clamp(f.meter + METER_WHIFF, 0, METER_MAX);
-          }
           f.state = f.airborne ? STATE.JUMP : STATE.IDLE;
           f.stateFrame = 0;
           f.move = null; f.moveFrame = 0; f.hitConnected = false;

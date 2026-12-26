@@ -627,7 +627,7 @@ function collectEvents(m, in1, in2, frames) {
   return out;
 }
 
-test('whiff: a missed light strike emits exactly one whiff event at move end', () => {
+test('whiff: a missed light strike emits exactly one whiff event at the active->recovery transition (P2-3)', () => {
   const m = fightMatch({ p1x: 430, p2x: 900 });
   m.step(input({ light: true }), blank());
   const startFrame = m.frame;
@@ -636,10 +636,11 @@ test('whiff: a missed light strike emits exactly one whiff event at move end', (
   assert.equal(whiffs.length, 1, 'exactly one whiff event');
   assert.equal(whiffs[0].move, 'light');
   assert.equal(whiffs[0].id, 1);
-  // whiff fires on the frame the move ends (startup + active + recovery)
+  // P2-3: whiff fires on the FIRST recovery frame (moveFrame === startup + active),
+  // not when the move fully ends. This makes whiff audio snappy.
   const L = Engine.MOVES.light;
-  assert.equal(whiffs[0].frame, startFrame + L.startup + L.active + L.recovery,
-    'whiff fires exactly when the move finishes');
+  assert.equal(whiffs[0].frame, startFrame + L.startup + L.active,
+    'whiff fires exactly on the first recovery frame (active->recovery transition)');
   assert.ok(!events.some((e) => e.type === 'hit' || e.type === 'block'), 'no contact events');
 });
 
@@ -673,6 +674,41 @@ test('whiff: a missed heavy emits one whiff; whiff builds a little meter', () =>
   const events = collectEvents(m, blank(), blank(), 45);
   assert.equal(events.filter((e) => e.type === 'whiff').length, 1);
   assert.ok(m.p1.meter > 0, 'whiffed attack built meter: ' + m.p1.meter);
+});
+
+test('whiff: P2-3 fires on the exact first recovery frame when missed', () => {
+  const m = fightMatch({ p1x: 430, p2x: 900 });
+  m.step(input({ heavy: true }), blank());
+  const H = Engine.MOVES.heavy;
+  // Step through startup + active frames. No whiff yet.
+  for (let i = 0; i < H.startup + H.active - 1; i++) {
+    const s = m.step(blank(), blank());
+    assert.ok(!s.events.some((e) => e.type === 'whiff'),
+      'no whiff during startup/active frame ' + (i + 1));
+  }
+  // The next step lands on moveFrame === startup + active (first recovery frame).
+  const s = m.step(blank(), blank());
+  assert.ok(m.p1.isAttackRecovery(), 'attacker is in recovery on this frame');
+  assert.equal(m.p1.moveFrame, H.startup + H.active, 'moveFrame at active->recovery boundary');
+  const whiffs = s.events.filter((e) => e.type === 'whiff');
+  assert.equal(whiffs.length, 1, 'exactly one whiff on the first recovery frame');
+  assert.equal(whiffs[0].move, 'heavy');
+});
+
+test('whiff: a connected throw emits throw and ZERO whiff events', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  m.step(input({ throw: true }), blank());
+  const events = collectEvents(m, blank(), blank(), 30);
+  assert.ok(events.some((e) => e.type === 'throw'), 'throw event fired');
+  assert.equal(events.filter((e) => e.type === 'whiff').length, 0, 'zero whiff events on a connected throw');
+});
+
+test('whiff: a throw tech emits throwTech and ZERO whiff events', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  const s0 = m.step(input({ throw: true }), input({ throw: true }));
+  const events = s0.events.concat(collectEvents(m, blank(), blank(), 30));
+  assert.ok(events.some((e) => e.type === 'throwTech'), 'throwTech event fired');
+  assert.equal(events.filter((e) => e.type === 'whiff').length, 0, 'zero whiff events on a throw tech');
 });
 
 // ============================================================= v4: throw

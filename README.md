@@ -80,7 +80,7 @@ hold back = standing guard, hold down = crouch-block.
 - Screen shake on impacts, scaled by move weight
 - Arcade-style round intro: `ROUND 1` then `READY` then `FIGHT!` with the timer pinned at 60
 - Three visually distinct arenas with parallax decor and particles
-- Training Lab with live hitbox/hurtbox overlay and true frame-data readout (Light `-2f`, Heavy `-8f` on block at first active frame)
+- Training Lab with live hitbox/hurtbox overlay and true frame-data readout (Light `-2f`, Heavy `-8f`, Echo Surge `-4f` on block at first active frame)
 - Slow-mo replay in Training, one-click restart in Arcade/Demo
 - Pause/Resume with overlay (P or Escape), Restart, and Menu buttons
 - Procedural Web Audio retro SFX with a deterministic seeded PRNG (mulberry32, zero Math.random): hits, blocks, parries, whiffs (only on true whiffs), throws, techs, surges, combos, KO, bell, menu clicks
@@ -105,13 +105,13 @@ No build step, no dependencies, no network:
 ## Develop
 
 ```sh
-npm test        # 208 deterministic unit tests (node --test tests/)
+npm test        # 212 deterministic unit tests (node --test tests/)
 npm run check   # syntax check all JS + static hygiene (0 external URLs, 0 em/en dashes, .nojekyll, LICENSE)
 npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge, frame data, modes, pause, replay, touch targets, overflow, console errors)
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 77, `tests/app.test.js` 69, `tests/echo.test.js` 27, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13.
+Test breakdown: `tests/engine.test.js` 80, `tests/app.test.js` 70, `tests/echo.test.js` 27, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run

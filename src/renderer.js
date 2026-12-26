@@ -802,12 +802,22 @@
       ctx.fillText(this.echoProfileText, w / 2, t.h * 0.975);
     }
 
-    // training frame-data readout (backing upgraded to the same HUD pill)
+    // training frame-data readout (backing upgraded to the same HUD pill).
+    // Box width is dynamically sized to the widest line so long frame-data
+    // strings (e.g. "special f9 [ACTIVE] 8/4/16 dmg=18 reach=78") never
+    // overflow past the right border. Clamped inside canvas bounds.
     if (this.mode === 'training' && this.frameData) {
       ctx.textAlign = 'left';
       ctx.font = '12px ui-monospace, monospace';
       var lines = this.frameData;
-      this.hudPill(pad, t.h * 0.16, 250, 14 * lines.length + 10, 6);
+      var maxTextW = 0;
+      for (var mi = 0; mi < lines.length; mi++) {
+        var lw = ctx.measureText(lines[mi]).width;
+        if (lw > maxTextW) maxTextW = lw;
+      }
+      var boxPadX = 8; // text starts at pad + 8, so 8px left + 8px right padding
+      var boxW = Math.min(maxTextW + boxPadX * 2, w - pad * 2);
+      this.hudPill(pad, t.h * 0.16, boxW, 14 * lines.length + 10, 6);
       ctx.fillStyle = '#9fe8ff';
       for (var li = 0; li < lines.length; li++) {
         ctx.fillText(lines[li], pad + 8, t.h * 0.16 + 18 + li * 14);

@@ -312,6 +312,20 @@ test('sw.js calls event.waitUntil synchronously during fetch dispatch (P2-1)', (
   assert.ok(/cache\.put/.test(body), 'runtime cache put still present');
 });
 
+test('sw.js never calls origin-wide caches.match( (P2-1 scoped cache reads)', () => {
+  const sw = read('sw.js');
+  // Strip comments so the phrase "caches.match" in a comment does not false-positive.
+  const codeOnly = sw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+  // Origin-wide caches.match( would appear as a top-level call not preceded by
+  // "cache." (the scoped per-cache object). After the P2-1 fix every match
+  // goes through caches.open(CACHE).then(function (cache) { return cache.match(...); }).
+  assert.ok(!/(?<!cache\.)caches\.match\s*\(/.test(codeOnly),
+    'sw.js never calls origin-wide caches.match( directly');
+  // Both read sites must go through caches.open(CACHE) first.
+  const openCount = (codeOnly.match(/caches\.open\(CACHE\)/g) || []).length;
+  assert.ok(openCount >= 3, 'caches.open(CACHE) used for install, fetch read, and navigation fallback: ' + openCount);
+});
+
 // ------------------------------------------------------------- READY banner
 test('app.js wires the ready event to a READY banner', () => {
   assert.ok(/'ready'/.test(appSrc), 'ready event type referenced');
@@ -553,21 +567,21 @@ test('P1-1: on-block formula is blockstun - (startup + active + recovery - moveF
     'exact corrected formula');
 });
 
-test('P1-1: Light shows -2f and Heavy shows -8f at first active frame', () => {
+test('P1-1: Light shows -2f, Heavy -8f, Special -4f at first active frame (P2-2 hardcoded)', () => {
   const Engine = require('../src/engine.js');
   const expr = appSrc.match(/var onBlock = ([^;]+);/)[1];
   const onBlock = new Function('m', 'f', 'return ' + expr);
-  // First active frame: moveFrame === startup.
+  // First active frame: moveFrame === startup. Hardcoded exact literals so the
+  // test cannot silently recompute the same formula and pass tautologically.
+  // Light (4/3/8, blockstun 9):   9 - (4+3+8 - 4)  = 9 - 11 = -2
+  // Heavy (10/4/17, blockstun 13): 13 - (10+4+17 - 10) = 13 - 21 = -8
+  // Special (8/4/16, blockstun 16): 16 - (8+4+16 - 8) = 16 - 20 = -4
   assert.equal(onBlock(Engine.MOVES.light, { moveFrame: Engine.MOVES.light.startup }), -2,
     'Light (4/3/8, blockstun 9) is -2f at first active frame');
   assert.equal(onBlock(Engine.MOVES.heavy, { moveFrame: Engine.MOVES.heavy.startup }), -8,
     'Heavy (10/4/17, blockstun 13) is -8f at first active frame');
-  // New moves show exact true frame advantage too.
-  assert.equal(onBlock(Engine.MOVES.special, { moveFrame: Engine.MOVES.special.startup }),
-    Engine.MOVES.special.blockstun -
-      (Engine.MOVES.special.startup + Engine.MOVES.special.active + Engine.MOVES.special.recovery -
-        Engine.MOVES.special.startup),
-    'Echo Surge shows its exact true value');
+  assert.equal(onBlock(Engine.MOVES.special, { moveFrame: Engine.MOVES.special.startup }), -4,
+    'Echo Surge (8/4/16, blockstun 16) is -4f at first active frame');
   // Deep into recovery the advantage improves frame by frame.
   const lateLight = onBlock(Engine.MOVES.light, { moveFrame: Engine.MOVES.light.startup + Engine.MOVES.light.active + Engine.MOVES.light.recovery - 1 });
   assert.equal(lateLight, Engine.MOVES.light.blockstun - 1, 'last recovery frame: blockstun - 1');

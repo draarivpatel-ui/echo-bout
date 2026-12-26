@@ -40,7 +40,9 @@ self.addEventListener('activate', function (event) {
 self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') return;
   var cachePut = null;
-  var responsePromise = caches.match(event.request, { ignoreSearch: true }).then(function (hit) {
+  var responsePromise = caches.open(CACHE).then(function (cache) {
+    return cache.match(event.request, { ignoreSearch: true });
+  }).then(function (hit) {
     return hit || fetch(event.request).then(function (resp) {
       if (resp && resp.ok) {
         var copy = resp.clone();
@@ -53,7 +55,11 @@ self.addEventListener('fetch', function (event) {
       // Serve the cached HTML shell ONLY for page navigations. Non-navigation
       // misses (scripts, styles, images) get a network error so callers see
       // the real failure instead of an HTML MIME-type mismatch.
-      if (event.request.mode === 'navigate') return caches.match('./index.html');
+      if (event.request.mode === 'navigate') {
+        return caches.open(CACHE).then(function (cache) {
+          return cache.match('./index.html');
+        });
+      }
       return Response.error();
     });
   });
