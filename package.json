@@ -1,7 +1,7 @@
 {
   "name": "echo-bout-fighting-jam",
   "version": "1.0.0",
-  "description": "Echo Bout — zero-dependency HTML5 Canvas fighting game with a Reactive Round Ghost opponent. Forbidden Finds Jam 1: Fighting Games entry.",
+  "description": "Echo Bout: zero-dependency HTML5 Canvas fighting game with a Reactive Round Ghost opponent. Forbidden Finds Jam 1: Fighting Games entry.",
   "private": true,
   "scripts": {
     "test": "node --test tests/",

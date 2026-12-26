@@ -1,4 +1,4 @@
-/* Echo Bout — styles.css. Zero external fonts/URLs; system font stack only. */
+/* Echo Bout: styles.css. Zero external fonts/URLs; system font stack only. */
 :root {
   --bg: #0b1026;
   --panel: rgba(10, 14, 35, 0.88);
@@ -113,9 +113,6 @@ html, body {
   color: var(--accent2);
   text-shadow: 0 0 20px rgba(255, 210, 62, 0.4);
 }
-
-.tagline { margin: 0; font-size: clamp(14px, 2.4vw, 18px); opacity: 0.9; }
-.tagline em { color: var(--accent); font-style: normal; font-weight: 700; }
 
 .menu-buttons {
   display: flex;

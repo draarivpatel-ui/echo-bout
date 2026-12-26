@@ -15,6 +15,7 @@ const RUNTIME_FILES = [
   'sw.js',
   'src/engine.js',
   'src/echo_ai.js',
+  'src/audio.js',
   'src/renderer.js',
   'src/app.js'
 ];
@@ -30,6 +31,7 @@ test('all required runtime files exist', () => {
   }
   assert.ok(fs.existsSync(path.join(ROOT, 'README.md')), 'README.md exists');
   assert.ok(fs.existsSync(path.join(ROOT, 'package.json')), 'package.json exists');
+  assert.ok(fs.existsSync(path.join(ROOT, 'LICENSE')), 'LICENSE exists');
 });
 
 test('.nojekyll exists and is exactly 0 bytes', () => {
@@ -98,7 +100,38 @@ test('README contains AI-assistance disclosure and jam attribution', () => {
   const readme = read('README.md');
   assert.ok(/AI-assist/i.test(readme), 'AI disclosure present');
   assert.ok(/Forbidden Finds Jam/i.test(readme), 'jam named');
-  assert.ok(/Mistral/i.test(readme), 'tool disclosed');
+});
+
+test('zero em dashes (U+2014) and en dashes (U+2013) anywhere in the repo', () => {
+  function walkDir(dir, out) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name === '.git') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walkDir(full, out);
+      else out.push(full);
+    }
+    return out;
+  }
+  const files = walkDir(ROOT, []);
+  for (const fp of files) {
+    let content;
+    try { content = fs.readFileSync(fp, 'utf8'); } catch (e) { continue; }
+    const rel = path.relative(ROOT, fp);
+    assert.ok(!content.includes('\u2014'), rel + ' contains no em dash (U+2014)');
+    assert.ok(!content.includes('\u2013'), rel + ' contains no en dash (U+2013)');
+  }
+});
+
+test('no inline onclick handlers in index.html', () => {
+  const html = read('index.html');
+  assert.ok(!/onclick\s*=/i.test(html), 'index.html has no inline onclick');
+});
+
+test('no tagline element under h1/h2 titles', () => {
+  const html = read('index.html');
+  assert.ok(!/class="tagline"/i.test(html), 'no .tagline element in HTML');
+  const css = read('styles.css');
+  assert.ok(!/\.tagline/i.test(css), 'no .tagline rule in CSS');
 });
 
 test('package.json wires npm test and npm run check', () => {

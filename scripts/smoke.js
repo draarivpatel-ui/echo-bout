@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * Echo Bout — headless Chromium smoke test (zero npm dependencies).
+ * Echo Bout: headless Chromium smoke test (zero npm dependencies).
  * Drives Google Chrome/Chromium over the DevTools Protocol using Node's
  * built-in fetch + WebSocket. Verifies: boot, arena rendering, real keyboard
  * combat, Training Lab overlays + slow-mo replay, Guided Demo, Echo Arcade
@@ -197,6 +197,69 @@ const DESKTOP_SUITE = String.raw`
   B.stepFrames(30);
   B.stopReplay();
   check('training: replay exits cleanly', B.getReplayState().state === 'playing');
+
+  // --- Pause / Resume (training mode) ---
+  B.setMode('training');
+  B.stepFrames(120);
+  const frameBeforePause = B.getSnapshot().frame;
+  B.pause();
+  check('pause: isPaused returns true', B.isPaused() === true);
+  check('pause: appState is paused', B.getAppState() === 'paused', B.getAppState());
+  B.stepFrames(30);
+  const frameAfterPause = B.getSnapshot().frame;
+  check('pause: simulation frozen (frame unchanged)', frameAfterPause === frameBeforePause,
+    frameBeforePause + ' -> ' + frameAfterPause);
+  B.resume();
+  check('resume: isPaused returns false', B.isPaused() === false);
+  check('resume: appState restored', B.getAppState() === 'playing', B.getAppState());
+  B.stepFrames(10);
+  check('resume: simulation continues', B.getSnapshot().frame > frameAfterPause,
+    frameAfterPause + ' -> ' + B.getSnapshot().frame);
+
+  // --- Pause toggle via togglePause ---
+  B.togglePause();
+  check('togglePause: pauses', B.isPaused() === true);
+  B.togglePause();
+  check('togglePause: resumes', B.isPaused() === false);
+
+  // --- Replay button in arcade mode (restarts bout) ---
+  B.setMode('arcade');
+  B.stepFrames(200);
+  const arcadeFrameBefore = B.getSnapshot().frame;
+  B.handleReplayButton();
+  const arcadeFrameAfter = B.getSnapshot().frame;
+  check('replay(arcade): restarts bout (frame reset)', arcadeFrameAfter < arcadeFrameBefore,
+    arcadeFrameBefore + ' -> ' + arcadeFrameAfter);
+  check('replay(arcade): still in arcade mode', B.getMode() === 'arcade', B.getMode());
+  check('replay(arcade): appState is playing', B.getAppState() === 'playing', B.getAppState());
+
+  // --- Replay button in demo mode (restarts bout) ---
+  B.setMode('demo');
+  B.stepFrames(200);
+  const demoFrameBefore = B.getSnapshot().frame;
+  B.handleReplayButton();
+  const demoFrameAfter = B.getSnapshot().frame;
+  check('replay(demo): restarts bout (frame reset)', demoFrameAfter < demoFrameBefore,
+    demoFrameBefore + ' -> ' + demoFrameAfter);
+  check('replay(demo): still in demo mode', B.getMode() === 'demo', B.getMode());
+
+  // --- Replay button in training mode (slow-mo replay, not restart) ---
+  B.setMode('training');
+  B.stepFrames(120);
+  const trainingFrameBefore = B.getSnapshot().frame;
+  B.handleReplayButton();
+  const trainingState = B.getAppState();
+  check('replay(training): enters replay state (not restart)', trainingState === 'replay', trainingState);
+  B.stopReplay();
+
+  // --- Restart from pause overlay ---
+  B.setMode('arcade');
+  B.stepFrames(200);
+  B.pause();
+  B.restart();
+  check('restart: unpauses and restarts', B.isPaused() === false && B.getAppState() === 'playing',
+    'paused=' + B.isPaused() + ' state=' + B.getAppState());
+  check('restart: frame reset', B.getSnapshot().frame < 200, 'frame=' + B.getSnapshot().frame);
 
   // --- Guided Judge Demo (deterministic exhibition) ---
   B.setInjectedInput(null);

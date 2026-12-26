@@ -1,8 +1,9 @@
 /*
- * Echo Bout — app.js
+ * Echo Bout: app.js
  * Browser bootstrap: input (keyboard + HTML5 Gamepad API + 1-button accessible
  * mode), fixed-timestep 60 Hz loop, mode director (Echo Arcade / Training Lab /
- * Guided Judge Demo), Echo training between rounds, slow-mo replay.
+ * Guided Judge Demo), Echo training between rounds, slow-mo replay, pause,
+ * procedural Web Audio SFX.
  * Simulation itself lives in engine.js / echo_ai.js (DOM-free, deterministic).
  */
 (function (global) {
@@ -11,6 +12,7 @@
   var Engine = global.EchoEngine;
   var EchoAI = global.EchoAI;
   var EchoRenderer = global.EchoRenderer;
+  var EchoAudio = global.EchoAudio;
 
   var FRAME_MS = Engine.FRAME_MS;
 
@@ -75,6 +77,7 @@
   // 2 (X) -> dash/parry, 3 (Y) -> jump. In 1-button mode A is the one button.
   InputManager.prototype.pollGamepad = function () {
     if (!global.navigator || !navigator.getGamepads) return;
+    var self = this;
     var pads = navigator.getGamepads();
     for (var i = 0; i < pads.length; i++) {
       var pad = pads[i];
@@ -88,7 +91,6 @@
         else if (self.padPrev[action]) self.held[action] = false;
         self.padPrev[action] = down;
       };
-      var self = this;
       set('left', b[14] && b[14].pressed || ax < -0.4);
       set('right', b[15] && b[15].pressed || ax > 0.4);
       set('up', b[12] && b[12].pressed || ay < -0.6);
@@ -141,7 +143,7 @@
     this.input = new InputManager();
     this.input.attach(global);
     this.mode = 'menu';          // menu | arcade | training | demo
-    this.appState = 'menu';      // menu | playing | transition | matchEnd | replay
+    this.appState = 'menu';      // menu | playing | transition | matchEnd | replay | paused
     this.match = null;
     this.ai = null;              // opponent controller for P2
     this.recorder = null;
@@ -160,6 +162,7 @@
     this.demo = null;
     this.demoRecorder = null;
     this.paused = false;
+    this.prePauseState = null;   // appState to restore on resume
     this._boundFrame = this.frame.bind(this);
   }
 
@@ -170,7 +173,7 @@
     if (global.requestAnimationFrame) global.requestAnimationFrame(this._boundFrame);
     this.showMenu();
     // Service worker + web app manifest: progressive offline/PWA support.
-    // Injected only over http(s) — Chrome blocks manifest fetches on file://.
+    // Injected only over http(s), since Chrome blocks manifest fetches on file://.
     if (/^https?:$/.test(global.location.protocol)) {
       var link = document.createElement('link');
       link.rel = 'manifest';
@@ -188,14 +191,18 @@
     this.appState = 'menu';
     this.match = null;
     this.snap = null;
+    this.paused = false;
+    this.prePauseState = null;
     if (this.ui.menu) this.ui.menu.classList.remove('hidden');
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
     if (this.ui.overlay) this.ui.overlay.classList.add('hidden');
+    if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
   };
 
   App.prototype.startArcade = function () {
     this.mode = 'arcade';
     this.appState = 'playing';
+    this.paused = false;
     this.match = new Engine.Match({ roundsToWin: 99, seed: 1000 });
     this.ai = new EchoAI.SparringAI(777);
     this.recorder = new Engine.RoundRecorder(1);
@@ -204,29 +211,33 @@
     this.renderer.mode = 'arcade';
     this.renderer.setArena(0);
     this.renderer.echoProfileText = '';
-    this.renderer.setBanner('ROUND 1', 'Sunlit Courtyard — Sparring', 110);
+    this.renderer.setBanner('ROUND 1', 'Sunlit Courtyard: Sparring', 110);
     this.hideMenu();
     this.snap = this.match.snapshot();
+    if (EchoAudio) EchoAudio.bell();
   };
 
   App.prototype.startTraining = function () {
     this.mode = 'training';
     this.appState = 'playing';
+    this.paused = false;
     this.match = new Engine.Match({ roundsToWin: 99, seed: 2000 });
     this.ai = new EchoAI.SparringAI(31337);
     this.renderer.mode = 'training';
     this.renderer.showBoxes = true;
     this.renderer.setArena(1);
     this.renderer.echoProfileText = '';
-    this.renderer.setBanner('TRAINING LAB', 'Hitboxes ON · R = slow-mo replay', 110);
+    this.renderer.setBanner('TRAINING LAB', 'Hitboxes ON, R = slow-mo replay', 110);
     this.replayBuffer = [];
     this.hideMenu();
     this.snap = this.match.snapshot();
+    if (EchoAudio) EchoAudio.bell();
   };
 
   App.prototype.startDemo = function () {
     this.mode = 'demo';
     this.appState = 'playing';
+    this.paused = false;
     this.match = new Engine.Match({ roundsToWin: 99, seed: 20260214 });
     this.demo = new EchoAI.GuidedDemo(20260214);
     this.ai = new EchoAI.SparringAI(777);
@@ -238,12 +249,57 @@
     this.renderer.setBanner('GUIDED DEMO', 'Deterministic AI vs Echo exhibition', 110);
     this.hideMenu();
     this.snap = this.match.snapshot();
+    if (EchoAudio) EchoAudio.bell();
   };
 
   App.prototype.hideMenu = function () {
     if (this.ui.menu) this.ui.menu.classList.add('hidden');
     if (this.ui.hud) this.ui.hud.classList.remove('hidden');
     if (this.ui.overlay) this.ui.overlay.classList.add('hidden');
+    if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
+  };
+
+  // ------------------------------------------------------------- pause
+  App.prototype.togglePause = function () {
+    if (this.mode === 'menu' || !this.match) return;
+    if (this.paused) {
+      this.resume();
+    } else {
+      this.pause();
+    }
+  };
+
+  App.prototype.pause = function () {
+    if (this.paused || this.mode === 'menu' || !this.match) return;
+    this.prePauseState = this.appState;
+    this.paused = true;
+    this.appState = 'paused';
+    if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.remove('hidden');
+    this.updatePauseButton();
+    if (EchoAudio) EchoAudio.click();
+  };
+
+  App.prototype.resume = function () {
+    if (!this.paused) return;
+    this.paused = false;
+    this.appState = this.prePauseState || 'playing';
+    this.prePauseState = null;
+    if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
+    this.updatePauseButton();
+    if (EchoAudio) EchoAudio.click();
+  };
+
+  App.prototype.updatePauseButton = function () {
+    var btn = document.getElementById('btn-pause');
+    if (btn) btn.textContent = this.paused ? 'Resume' : 'Pause';
+  };
+
+  // ------------------------------------------------------------- restart
+  App.prototype.restart = function () {
+    if (EchoAudio) EchoAudio.click();
+    if (this.mode === 'arcade') this.startArcade();
+    else if (this.mode === 'training') this.startTraining();
+    else if (this.mode === 'demo') this.startDemo();
   };
 
   // ------------------------------------------------------------- simulation
@@ -287,8 +343,13 @@
 
     var inputs = this.currentInputs();
     var prevPhase = this.match.phase;
+    var prevP1State = this.match.p1.state;
+    var prevP2State = this.match.p2.state;
     this.match.step(inputs[0], inputs[1]);
     this.snap = this.match.snapshot();
+
+    // audio triggers from events
+    if (EchoAudio) this.playEventSounds();
 
     // record the human/scripted player's habits during live fight frames
     if (this.match.phase === 'fight' && this.recorder) {
@@ -326,6 +387,30 @@
     }
   };
 
+  App.prototype.playEventSounds = function () {
+    if (!this.snap || !this.snap.events) return;
+    for (var i = 0; i < this.snap.events.length; i++) {
+      var ev = this.snap.events[i];
+      try {
+        if (ev.type === 'hit') {
+          if (ev.move === 'heavy') EchoAudio.heavyHit();
+          else EchoAudio.hit();
+        } else if (ev.type === 'block') {
+          EchoAudio.block();
+        } else if (ev.type === 'parry') {
+          EchoAudio.parry();
+        } else if (ev.type === 'ko') {
+          EchoAudio.ko();
+        } else if (ev.type === 'fight') {
+          EchoAudio.bell();
+        } else if (ev.type === 'attack') {
+          // whiff sound only if the attack doesn't connect
+          EchoAudio.whiff();
+        }
+      } catch (e) { /* audio must never break the game */ }
+    }
+  };
+
   App.prototype.onRoundEnd = function () {
     // Train the Reactive Echo Ghost from this round's recorded habits.
     if (this.recorder && this.recorder.totalFrames > 0) {
@@ -339,7 +424,7 @@
       this.transitionTimer = 120;
       this.renderer.setBanner('ROUND ' + this.match.round + ' END', this.echoDisplay, 120);
     } else {
-      this.renderer.setBanner('ECHO ADAPTING…', this.echoDisplay, 150);
+      this.renderer.setBanner('ECHO ADAPTING...', this.echoDisplay, 150);
     }
   };
 
@@ -368,9 +453,10 @@
     this.renderer.setArena(nextRound - 1);
     this.renderer.echoProfileText = this.echoDisplay;
     var arenaName = this.renderer.arena().name;
-    this.renderer.setBanner('ROUND ' + nextRound, arenaName + (this.echoProfile ? ' — Echo Ghost' : ''), 110);
+    this.renderer.setBanner('ROUND ' + nextRound, arenaName + (this.echoProfile ? ': Echo Ghost' : ''), 110);
     this.appState = 'playing';
     this.snap = this.match.snapshot();
+    if (EchoAudio) EchoAudio.bell();
   };
 
   App.prototype.onMatchEnd = function () {
@@ -382,7 +468,7 @@
       this.ui.overlay.classList.remove('hidden');
       if (this.ui.overlayTitle) this.ui.overlayTitle.textContent = text;
       if (this.ui.overlaySub) this.ui.overlaySub.textContent =
-        (this.echoDisplay ? this.echoDisplay + ' — ' : '') + 'Final: ' + this.match.wins[1] + ' – ' + this.match.wins[2];
+        (this.echoDisplay ? this.echoDisplay + ': ' : '') + 'Final: ' + this.match.wins[1] + ' - ' + this.match.wins[2];
     }
   };
 
@@ -412,12 +498,32 @@
     this.renderer.frameData = this.frameDataLines;
   };
 
+  // ------------------------------------------------------------- replay / restart
+  // Replay button behavior per mode:
+  //   training: slow-mo replay of recent frames (original behavior)
+  //   arcade/demo: clean restart of the current bout
+  App.prototype.handleReplayButton = function () {
+    if (this.mode === 'menu' || !this.match) return;
+    if (EchoAudio) EchoAudio.click();
+    if (this.paused) { this.resume(); return; }
+    if (this.mode === 'training') {
+      if (this.appState === 'replay') {
+        this.stopReplay();
+      } else {
+        this.startReplay();
+      }
+    } else {
+      // arcade / demo: restart the current bout cleanly
+      this.restart();
+    }
+  };
+
   App.prototype.startReplay = function () {
     if (this.mode !== 'training' || this.replayBuffer.length < 10) return;
     this.appState = 'replay';
     this.replayIndex = Math.max(0, this.replayBuffer.length - 240);
     this.replayTimer = 0;
-    this.renderer.setBanner('SLOW-MO REPLAY', '0.25x — any key to exit', 100000);
+    this.renderer.setBanner('SLOW-MO REPLAY', '0.25x, any key to exit', 100000);
   };
 
   App.prototype.stepReplay = function () {
@@ -441,7 +547,6 @@
 
   // ------------------------------------------------------------------ loop
   App.prototype.frame = function (now) {
-    var self = this;
     if (!this.lastTime) this.lastTime = now;
     var dt = Math.min(120, now - this.lastTime);
     this.lastTime = now;
@@ -456,9 +561,6 @@
       }
       if (guard >= 8) this.accumulator = 0;
     }
-
-    // global keys: R replay (training), Escape menu, M toggle 1-button
-    if (this.input.justPressed && this.input.justPressed.__meta) { /* reserved */ }
 
     if (this.snap || this.mode === 'menu') {
       this.renderer.draw(this.snap, 1);
@@ -481,6 +583,7 @@
       getFrameData: function () { return self.frameDataLines; },
       isManual: function () { return self.manual; },
       setManual: function (v) { self.manual = !!v; },
+      isPaused: function () { return self.paused; },
       setMode: function (m) {
         if (m === 'arcade') self.startArcade();
         else if (m === 'training') self.startTraining();
@@ -509,6 +612,11 @@
       },
       startReplay: function () { self.startReplay(); },
       stopReplay: function () { self.stopReplay(); },
+      handleReplayButton: function () { self.handleReplayButton(); },
+      pause: function () { self.pause(); },
+      resume: function () { self.resume(); },
+      togglePause: function () { self.togglePause(); },
+      restart: function () { self.restart(); },
       renderOnce: function () { self.renderer.resize(); self.renderer.draw(self.snap, 1); },
       getReplayState: function () { return { state: self.appState, index: self.replayIndex, length: self.replayBuffer.length }; },
       getRendererInfo: function () {
@@ -551,19 +659,31 @@
       hud: document.getElementById('hud'),
       overlay: document.getElementById('overlay'),
       overlayTitle: document.getElementById('overlay-title'),
-      overlaySub: document.getElementById('overlay-sub')
+      overlaySub: document.getElementById('overlay-sub'),
+      pauseOverlay: document.getElementById('pause-overlay')
     };
     var app = new App(canvas, ui);
     app.installTestHooks();
 
+    // Initialize audio on first user gesture (browser autoplay policy).
+    var audioInit = function () {
+      if (EchoAudio) EchoAudio.init();
+      global.removeEventListener('keydown', audioInit);
+      global.removeEventListener('pointerdown', audioInit);
+    };
+    global.addEventListener('keydown', audioInit);
+    global.addEventListener('pointerdown', audioInit);
+
     // UI wiring
     var byId = function (id) { return document.getElementById(id); };
     var on = function (id, fn) { var el = byId(id); if (el) el.addEventListener('click', fn); };
-    on('btn-arcade', function () { app.startArcade(); });
-    on('btn-training', function () { app.startTraining(); });
-    on('btn-demo', function () { app.startDemo(); });
-    on('btn-menu', function () { app.showMenu(); });
+    on('btn-arcade', function () { if (EchoAudio) EchoAudio.click(); app.startArcade(); });
+    on('btn-training', function () { if (EchoAudio) EchoAudio.click(); app.startTraining(); });
+    on('btn-demo', function () { if (EchoAudio) EchoAudio.click(); app.startDemo(); });
+    on('btn-menu', function () { if (EchoAudio) EchoAudio.click(); app.showMenu(); });
+    on('btn-menu2', function () { if (EchoAudio) EchoAudio.click(); app.showMenu(); });
     on('btn-rematch', function () {
+      if (EchoAudio) EchoAudio.click();
       if (app.mode === 'arcade') app.startArcade();
       else if (app.mode === 'training') app.startTraining();
       else if (app.mode === 'demo') app.startDemo();
@@ -572,8 +692,23 @@
       app.renderer.showBoxes = !app.renderer.showBoxes;
       var b = byId('btn-boxes');
       if (b) b.textContent = 'Hitboxes: ' + (app.renderer.showBoxes ? 'ON' : 'OFF');
+      if (EchoAudio) EchoAudio.click();
     });
-    on('btn-replay', function () { app.startReplay(); });
+    on('btn-replay', function () { app.handleReplayButton(); });
+    on('btn-pause', function () { app.togglePause(); });
+    on('btn-resume', function () { app.resume(); });
+    on('btn-restart', function () { app.restart(); });
+    on('btn-pause-menu', function () { if (EchoAudio) EchoAudio.click(); app.showMenu(); });
+    on('btn-mute', function () {
+      if (EchoAudio) {
+        var m = EchoAudio.toggleMute();
+        var b = byId('btn-mute');
+        if (b) {
+          b.textContent = 'Sound: ' + (m ? 'OFF' : 'ON');
+          b.setAttribute('aria-pressed', String(m));
+        }
+      }
+    });
     on('btn-onebutton', function () {
       app.input.oneButton = !app.input.oneButton;
       var b = byId('btn-onebutton');
@@ -581,17 +716,38 @@
         b.textContent = '1-Button Mode: ' + (app.input.oneButton ? 'ON' : 'OFF');
         b.setAttribute('aria-pressed', String(app.input.oneButton));
       }
+      if (EchoAudio) EchoAudio.click();
     });
 
     global.addEventListener('keydown', function (e) {
-      if (e.code === 'Escape') app.showMenu();
-      if (e.code === 'KeyR' && app.mode === 'training') {
-        if (app.appState === 'replay') app.stopReplay(); else app.startReplay();
+      if (e.code === 'Escape') {
+        if (app.paused) { app.resume(); }
+        else if (app.mode !== 'menu') { app.showMenu(); }
+      }
+      if (e.code === 'KeyP' && app.mode !== 'menu') {
+        e.preventDefault();
+        app.togglePause();
+      }
+      if (e.code === 'KeyR' && app.mode !== 'menu') {
+        e.preventDefault();
+        app.handleReplayButton();
+      }
+      if (e.code === 'KeyM') {
+        if (EchoAudio) {
+          var m = EchoAudio.toggleMute();
+          var b = byId('btn-mute');
+          if (b) {
+            b.textContent = 'Sound: ' + (m ? 'OFF' : 'ON');
+            b.setAttribute('aria-pressed', String(m));
+          }
+        }
       }
       if (e.code === 'KeyB' && app.mode === 'training') {
         app.renderer.showBoxes = !app.renderer.showBoxes;
+        var bb = byId('btn-boxes');
+        if (bb) bb.textContent = 'Hitboxes: ' + (app.renderer.showBoxes ? 'ON' : 'OFF');
       }
-      if (app.appState === 'replay') app.stopReplay();
+      if (app.appState === 'replay' && e.code !== 'KeyR') app.stopReplay();
     });
 
     app.start();

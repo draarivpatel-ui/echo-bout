@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-  <meta name="description" content="Echo Bout — a zero-dependency browser fighting game where your next opponent is a ghost trained on your own habits. Built for Forbidden Finds Jam 1: Fighting Games.">
+  <meta name="description" content="Echo Bout: a zero-dependency browser fighting game where your next opponent is a ghost trained on your own habits. Built for Forbidden Finds Jam 1: Fighting Games.">
   <meta name="theme-color" content="#0b1026">
-  <title>Echo Bout — Reactive Round Ghost Fighting Game</title>
+  <title>Echo Bout: Reactive Round Ghost Fighting Game</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -15,7 +15,9 @@
       <span id="hud-mode">Echo Bout</span>
       <nav>
         <button id="btn-boxes" type="button" class="hud-btn" title="Toggle hitbox overlay (B)">Hitboxes: ON</button>
-        <button id="btn-replay" type="button" class="hud-btn" title="Slow-mo replay (R)">Replay</button>
+        <button id="btn-replay" type="button" class="hud-btn" title="Replay / Restart (R)">Replay</button>
+        <button id="btn-pause" type="button" class="hud-btn" title="Pause / Resume (P)">Pause</button>
+        <button id="btn-mute" type="button" class="hud-btn" aria-pressed="false" title="Toggle sound (M)">Sound: ON</button>
         <button id="btn-onebutton" type="button" class="hud-btn" aria-pressed="false" title="Accessible 1-button + direction mode">1-Button Mode: OFF</button>
         <button id="btn-menu" type="button" class="hud-btn" title="Back to menu (Esc)">Menu</button>
       </nav>
@@ -26,10 +28,9 @@
 
       <section id="menu" class="screen">
         <h1>ECHO<span>BOUT</span></h1>
-        <p class="tagline">Your next opponent is a ghost trained on <em>your</em> habits.</p>
         <div class="menu-buttons">
-          <button id="btn-arcade" type="button" class="big">Echo Arcade<small>3 rounds · 3 arenas · the Echo adapts</small></button>
-          <button id="btn-training" type="button" class="big">Training Lab<small>Hitboxes · frame data · slow-mo replay</small></button>
+          <button id="btn-arcade" type="button" class="big">Echo Arcade<small>3 rounds, 3 arenas, the Echo adapts</small></button>
+          <button id="btn-training" type="button" class="big">Training Lab<small>Hitboxes, frame data, slow-mo replay</small></button>
           <button id="btn-demo" type="button" class="big">Guided Judge Demo<small>1-click deterministic exhibition bout</small></button>
         </div>
         <details class="controls">
@@ -42,12 +43,14 @@
             <tr><td>Light Strike</td><td>J or Z</td><td>A (button 0)</td></tr>
             <tr><td>Heavy Strike</td><td>K or X</td><td>B (button 1)</td></tr>
             <tr><td>Dash / Parry</td><td>L or C (parry window: first 8f)</td><td>X (button 2)</td></tr>
-            <tr><td>Slow-mo replay</td><td>R (Training)</td><td>—</td></tr>
-            <tr><td>Menu</td><td>Esc</td><td>—</td></tr>
+            <tr><td>Pause / Resume</td><td>P</td><td>-</td></tr>
+            <tr><td>Replay / Restart</td><td>R</td><td>-</td></tr>
+            <tr><td>Mute / Unmute</td><td>M</td><td>-</td></tr>
+            <tr><td>Menu</td><td>Esc</td><td>-</td></tr>
           </table>
           <p>Accessible <strong>1-Button Mode</strong>: one button + direction. Button = light, forward+button = heavy, down+button = dash/parry, up = jump, hold back = standing guard, hold down = crouch-block. Toggle it any time from the HUD.</p>
         </details>
-        <p class="disclosure">AI-assisted entry — built with Mistral Vibe (AI pair-programmer). All game code original, zero external dependencies. Created for <strong>Forbidden Finds Jam 1: Fighting Games</strong>.</p>
+        <p class="disclosure">AI-assisted entry, built with an AI pair-programmer. All game code original, zero external dependencies. Created for <strong>Forbidden Finds Jam 1: Fighting Games</strong>.</p>
       </section>
 
       <section id="overlay" class="screen hidden">
@@ -55,14 +58,41 @@
         <p id="overlay-sub"></p>
         <div class="menu-buttons">
           <button id="btn-rematch" type="button" class="big">Rematch</button>
-          <button id="btn-menu2" type="button" class="big" onclick="document.getElementById('btn-menu').click()">Main Menu</button>
+          <button id="btn-menu2" type="button" class="big">Main Menu</button>
         </div>
+      </section>
+
+      <section id="pause-overlay" class="screen hidden">
+        <h2>PAUSED</h2>
+        <p id="pause-sub">Simulation frozen. Resume when ready.</p>
+        <div class="menu-buttons">
+          <button id="btn-resume" type="button" class="big">Resume</button>
+          <button id="btn-restart" type="button" class="big">Restart</button>
+          <button id="btn-pause-menu" type="button" class="big">Main Menu</button>
+        </div>
+        <details class="controls">
+          <summary>Controls</summary>
+          <table>
+            <tr><th>Action</th><th>Keyboard</th></tr>
+            <tr><td>Move</td><td>A / D or ← / →</td></tr>
+            <tr><td>Jump</td><td>W or ↑</td></tr>
+            <tr><td>Crouch-block</td><td>S or ↓</td></tr>
+            <tr><td>Light Strike</td><td>J or Z</td></tr>
+            <tr><td>Heavy Strike</td><td>K or X</td></tr>
+            <tr><td>Dash / Parry</td><td>L or C</td></tr>
+            <tr><td>Pause / Resume</td><td>P</td></tr>
+            <tr><td>Replay / Restart</td><td>R</td></tr>
+            <tr><td>Mute</td><td>M</td></tr>
+            <tr><td>Menu</td><td>Esc</td></tr>
+          </table>
+        </details>
       </section>
     </div>
   </main>
 
   <script src="src/engine.js"></script>
   <script src="src/echo_ai.js"></script>
+  <script src="src/audio.js"></script>
   <script src="src/renderer.js"></script>
   <script src="src/app.js"></script>
 </body>

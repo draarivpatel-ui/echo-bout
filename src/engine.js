@@ -1,5 +1,5 @@
 /*
- * Echo Bout — engine.js
+ * Echo Bout: engine.js
  * Pure deterministic fixed-timestep (60 Hz) fighting-game simulation.
  * ZERO DOM dependencies: runs identically in browser (global EchoEngine)
  * and Node (module.exports) so full bouts can be unit-tested headlessly.
@@ -33,7 +33,6 @@
   var ROUND_INTRO_FRAMES = 100;   // "READY" + "FIGHT" banner
   var ROUND_TIME_FRAMES = 60 * 60; // 60 second rounds
   var MAX_HEALTH = 100;
-  var PUSH_SPEED = 2.2;           // corpse-push resolution when bodies overlap
 
   // Frame data. startup = invulnerable whiff frames before hitbox goes active,
   // active = frames the hitbox exists, recovery = punishable whiff frames.
@@ -72,7 +71,7 @@
   };
 
   // ------------------------------------------------------------- deterministic RNG
-  // mulberry32 — seeded, reproducible across platforms.
+  // mulberry32: seeded, reproducible across platforms.
   function makeRng(seed) {
     var a = seed >>> 0;
     return function () {
@@ -354,7 +353,7 @@
       f.x += dir * (forward ? WALK_SPEED : BACK_WALK_SPEED);
       f.state = forward ? STATE.WALK_F : STATE.WALK_B;
       // Holding back (away from opponent) = standing guard: stops highs,
-      // but lows (heavy) blow through it — crouch-block (down) stops all.
+      // but lows (heavy) blow through it; crouch-block (down) stops all.
       if (!forward) f.blocking = true;
     } else {
       f.state = STATE.IDLE;

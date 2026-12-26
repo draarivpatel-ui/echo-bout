@@ -1,5 +1,5 @@
 /*
- * Echo Bout — echo_ai.js
+ * Echo Bout: echo_ai.js
  * The Reactive Round Ghost. Trained deterministically from the player's own
  * previous-round input distribution (attack cadence, spacing habits, jump/block
  * ratios, favorite strike ranges) and actively punishes repeated habits.

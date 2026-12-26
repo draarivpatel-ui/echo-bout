@@ -1,11 +1,11 @@
 /*
- * Echo Bout — sw.js
+ * Echo Bout: sw.js
  * Offline cache for http/https deployments (GitHub Pages subpath safe:
  * all paths are relative). On file:// the app simply skips registration.
  */
 'use strict';
 
-var CACHE = 'echo-bout-v1';
+var CACHE = 'echo-bout-v2';
 var ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ var ASSETS = [
   './manifest.webmanifest',
   './src/engine.js',
   './src/echo_ai.js',
+  './src/audio.js',
   './src/renderer.js',
   './src/app.js'
 ];

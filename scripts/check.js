@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 'use strict';
-/* Echo Bout — npm run check
+/* Echo Bout: npm run check
  * 1) Syntax-checks every JS file (node --check)
  * 2) Static hygiene: zero external URLs in runtime files, .nojekyll present
  *    and empty, required files present, index.html references are local.
+ * 3) Zero em/en dashes (U+2013/U+2014) anywhere in the repo.
  * Exit code 0 = all good, 1 = problems found.
  */
 const { execFileSync } = require('node:child_process');
@@ -12,15 +13,15 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const JS_FILES = [
-  'src/engine.js', 'src/echo_ai.js', 'src/renderer.js', 'src/app.js', 'sw.js',
+  'src/engine.js', 'src/echo_ai.js', 'src/audio.js', 'src/renderer.js', 'src/app.js', 'sw.js',
   'scripts/check.js', 'scripts/smoke.js',
-  'tests/engine.test.js', 'tests/echo.test.js', 'tests/hygiene.test.js'
+  'tests/engine.test.js', 'tests/echo.test.js', 'tests/hygiene.test.js', 'tests/app.test.js'
 ];
 const RUNTIME_FILES = [
   'index.html', 'styles.css', 'manifest.webmanifest', 'sw.js',
-  'src/engine.js', 'src/echo_ai.js', 'src/renderer.js', 'src/app.js'
+  'src/engine.js', 'src/echo_ai.js', 'src/audio.js', 'src/renderer.js', 'src/app.js'
 ];
-const REQUIRED = RUNTIME_FILES.concat(['README.md', 'package.json', '.nojekyll']);
+const REQUIRED = RUNTIME_FILES.concat(['README.md', 'package.json', '.nojekyll', 'LICENSE']);
 
 let failures = 0;
 function ok(name, cond, detail) {
@@ -28,7 +29,7 @@ function ok(name, cond, detail) {
     console.log('  PASS ' + name);
   } else {
     failures++;
-    console.log('  FAIL ' + name + (detail ? ' — ' + detail : ''));
+    console.log('  FAIL ' + name + (detail ? ': ' + detail : ''));
   }
 }
 
@@ -67,6 +68,32 @@ for (const f of ['src/engine.js', 'src/echo_ai.js']) {
   const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
   ok('DOM-free ' + f, !/\bdocument\b|\bwindow\b|requestAnimationFrame|getContext/.test(src));
 }
+
+console.log('== Dash hygiene (zero U+2013/U+2014) ==');
+function walkDir(dir, out) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === '.git') continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkDir(full, out);
+    else out.push(full);
+  }
+  return out;
+}
+const allFiles = walkDir(ROOT, []);
+let dashFound = false;
+for (const fp of allFiles) {
+  let content;
+  try { content = fs.readFileSync(fp, 'utf8'); } catch (e) { continue; }
+  const rel = path.relative(ROOT, fp);
+  const lines = content.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].includes('\u2014') || lines[i].includes('\u2013')) {
+      ok('no dash in ' + rel + ':' + (i + 1), false, 'found em/en dash');
+      dashFound = true;
+    }
+  }
+}
+ok('zero em/en dashes repo-wide', !dashFound);
 
 console.log(failures === 0 ? '\nCHECK OK' : '\nCHECK FAILED (' + failures + ' problems)');
 process.exit(failures === 0 ? 0 : 1);

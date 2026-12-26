@@ -1,5 +1,5 @@
 /*
- * Echo Bout — renderer.js
+ * Echo Bout: renderer.js
  * Canvas 2D presentation layer. Browser-only (uses document/canvas).
  * Draws three distinct arenas, stylized fighters, HUD, and the Training Lab
  * hitbox/hurtbox overlay. Reads Match snapshots; never mutates simulation.
