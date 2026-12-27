@@ -349,6 +349,46 @@ button.big:hover, button.big:focus-visible {
 #echo-card-line2 { color: #ffd23e; }
 #echo-card-line3 { color: #9fe8ff; }
 
+/* --------------------------------------------- v7: Post-Match Breakdown card
+ * Dark translucent panel on the Match Complete overlay. Same backing as the
+ * echo card so text keeps >= 7:1 contrast. Scannable 3-line layout. */
+#post-match-card {
+  background: rgba(12, 16, 26, 0.92);
+  border: 1px solid rgba(57, 230, 255, 0.55);
+  border-radius: 10px;
+  padding: 12px 18px;
+  max-width: min(520px, 92vw);
+  text-align: center;
+}
+
+#post-match-title {
+  margin: 0 0 8px 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #39e6ff;
+}
+
+.post-match-line {
+  margin: 3px 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #eef2ff;
+}
+
+#post-match-line1 { color: #eef2ff; }
+#post-match-line2 { color: #ffd23e; }
+#post-match-line3 { color: #9fe8ff; }
+
+/* v7: Copy Share button .copied state. WCAG AA: #0b1026 text on #39e6ff
+ * background measures ~10.4:1 (well above 4.5:1). Border stays >= 3:1. */
+#btn-copy-share.copied {
+  background: #39e6ff;
+  color: #0b1026;
+  border-color: #39e6ff;
+}
+
 /* Touch targets: every HUD/header/overlay interactive control stays >= 44x44px
  * on coarse-pointer and narrow viewports (WCAG 2.5.5 / platform guidelines).
  * Placed last so it overrides the small-screen padding rules above. The HUD

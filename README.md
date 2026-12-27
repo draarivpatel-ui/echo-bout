@@ -21,6 +21,14 @@ This is an AI-assisted entry. All game code in this repo is original and written
 - The **How Echo Learned You** card (v6) surfaces the full adaptation telemetry in 3 lines after every round and match: your exact move mix, your top habit with the Echo's hard counter, and the precise counter-weights shifted for the next round. Toggle it any time from the HUD.
 - The title screen runs a **live AI-vs-AI attract-mode skirmish** behind the menu, so the game is alive in the first second. It is silent until your first input and pauses cleanly when you start a match.
 
+## v7 Highlights
+
+- **Dramatic deterministic KO slow-motion finish**: every round-winning KO blow triggers a crisp 18-frame (0.3s) slow-motion sequence where physics steps at 1/3 speed, with a subtle canvas impact flash and expanding ring at the knockout contact point. Fully deterministic (pure frame counter, zero `Math.random()`), bypassed entirely under `prefers-reduced-motion: reduce` (round ends immediately at full speed), and cleanly reset on the next round.
+- **Post-Match Habit & Counter Breakdown card**: the Match Complete overlay now shows a scannable 3-line breakdown with exact measured stats from the engine (strikes landed, parries, throws/techs, Echo Surges, blocks), the top detected player habit and how the Echo adapted to punish it, and the match result with final score.
+- **1-click Copy Match Seed / Share Summary button**: copies a plain-text summary (result, final score, match seed, key stats) to the clipboard using pure `textContent` (zero `innerHTML`, zero em/en dashes). WCAG AA `.copied` state (#0b1026 on #39e6ff, ~10.4:1) confirms the copy for 1.6s.
+- **Per-match stats tracking**: the engine now tracks strikes, parries, throws, techs, surges, and blocks per fighter across all rounds, exposed via the snapshot for the breakdown card and share summary.
+- **SW cache bumped to `echo-bout-v9`** with prefix-scoped cleanup, synchronous `waitUntil`, and `ignoreSearch`.
+
 ## v6 Highlights
 
 - **Crisp deterministic hit-stop**: retuned to 2f light / 4f heavy / 4f parry / 5f Echo Surge / 0f whiff. Every landing strike and parry freezes the action for a punchy, readable impact.
@@ -84,6 +92,8 @@ hold back = standing guard, hold down = crouch-block.
 - Crisp deterministic hit-stop impact freeze frames (2f light / 4f heavy / 4f parry / 5f surge / 7f throw / 3f block / 0f whiff) for weighty combat
 - Directional micro-screen-shake impulse driven by the engine snapshot: the camera pushes along the strike vector, damped over frames, fully suppressed under `prefers-reduced-motion: reduce`
 - **How Echo Learned You** adaptation card: a 3-line breakdown after every round and match (toggleable from the HUD) showing your exact observed move mix (Light/Heavy/Throw/Surge/Jump percentages), your top habit and the Echo's hard counter, and the precise counter-weights the Echo Ghost will apply next round
+- **Dramatic deterministic KO slow-motion finish** (v7): every round-winning KO blow triggers an 18-frame (0.3s) slow-motion sequence at 1/3 physics speed with a subtle canvas impact flash and expanding ring. Zero `Math.random()`, bypassed under `prefers-reduced-motion`, cleanly reset each round
+- **Post-Match Habit & Counter Breakdown** (v7): a scannable 3-line card on the Match Complete overlay with exact measured stats (strikes, parries, throws/techs, surges, blocks), top detected habit + Echo counter, and match result. Includes a 1-click Copy Match Seed / Share Summary button (pure `textContent`, WCAG AA `.copied` state)
 - Deterministic radial hit-spark particles: bright bursts on hit, cyan guard sparks on block
 - Stylized layered martial-arts fighters: gi torso with belt and lapels, articulated limbs, headband ribbons trailing from position history, crescent strike smears on active frames, Echo Ghost cyan aura with afterimages, ground dust on dash/land, and victory/KO poses
 - Live attract-mode AI skirmish behind the title overlay (silent until first input)
@@ -102,7 +112,7 @@ hold back = standing guard, hold down = crouch-block.
 - HUD buttons and all 9 touch controls >= 44x44px on mobile with >= 3.5:1 border contrast and visible focus outlines
 - HTML5 Gamepad API support (including LB throw / RB surge)
 - Multi-touch virtual controls on mobile (D-pad + 5-button action pad)
-- PWA: offline-capable via service worker (`echo-bout-v8` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
+- PWA: offline-capable via service worker (`echo-bout-v9` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
 - Zero external URLs, zero CDN dependencies, zero npm dependencies
 
 ## Run It
@@ -115,13 +125,13 @@ No build step, no dependencies, no network:
 ## Develop
 
 ```sh
-npm test        # 269 deterministic unit tests (node --test tests/)
+npm test        # 321 deterministic unit tests (node --test tests/)
 npm run check   # syntax check all JS + static hygiene (0 external URLs, 0 em/en dashes, .nojekyll, LICENSE)
 npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge, frame data, modes, pause, replay, touch targets, overflow, console errors)
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13, `tests/v6.test.js` 36.
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v7.test.js` 52, `tests/v6.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run
@@ -133,12 +143,12 @@ tested headlessly and replay identically everywhere.
 ```
 index.html            shell + menu + controls docs + pause overlay + touch controls
 styles.css            system-font only, zero external URLs, touch control media queries
-src/engine.js         deterministic 60 Hz simulation (DOM-free): hitstop, particles, throw/surge/meter/combo
+src/engine.js         deterministic 60 Hz simulation (DOM-free): hitstop, KO slow-mo, particles, throw/surge/meter/combo, match stats
 src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free), throw/surge adaptation
 src/audio.js          procedural Web Audio SFX (seeded mulberry32 noise, lazy init)
 src/renderer.js       canvas renderer: 3 arenas, layered fighters, HUD + Echo Meter, callouts, FX
 src/app.js            input (keyboard/gamepad/touch/1-button), modes, attract mode, loop, replay, pause
-sw.js                 offline cache echo-bout-v8 (http/https only, navigation-only fallback)
+sw.js                 offline cache echo-bout-v9 (http/https only, navigation-only fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages

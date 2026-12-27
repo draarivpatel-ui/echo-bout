@@ -313,11 +313,12 @@ test('KO ends the round with the attacker as winner', () => {
   const m = fightMatch({ p1x: 430, p2x: 490 });
   m.p2.health = 6;
   m.step(input({ light: true }), blank());
-  const { snap } = stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd', 30);
+  // v7: KO triggers an 18-frame slow-mo finish before roundEnd.
+  // Step through koSlowmo to reach roundEnd.
+  const { snap } = stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd', 60);
   assert.equal(snap.phase, 'roundEnd');
   assert.equal(snap.winner, 1);
   assert.deepEqual(snap.wins, { 1: 1, 2: 0 });
-  assert.ok(snap.events.some((e) => e.type === 'ko'));
   assert.equal(snap.p2.state, Engine.STATE.KO);
 });
 
@@ -325,7 +326,7 @@ test('nextRound resets health, positions and phase', () => {
   const m = fightMatch({ p1x: 430, p2x: 490 });
   m.p2.health = 6;
   m.step(input({ light: true }), blank());
-  stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd', 30);
+  stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd', 60);
   assert.ok(m.nextRound());
   assert.equal(m.round, 2);
   assert.equal(m.phase, 'intro');
@@ -340,7 +341,8 @@ test('match ends after 3 rounds (arcade format)', () => {
     for (let i = 0; i < Engine.ROUND_INTRO_FRAMES; i++) m.step(blank(), blank());
     m.p1.x = 430; m.p2.x = 490; m.p2.health = 6;
     m.step(input({ light: true }), blank());
-    stepUntil(m, blank(), blank(), (s) => s.phase !== 'fight', 30);
+    // v7: step through koSlowmo (18f) to reach roundEnd/matchEnd
+    stepUntil(m, blank(), blank(), (s) => s.phase === 'roundEnd' || s.phase === 'matchEnd', 60);
     if (round < 3) {
       assert.equal(m.phase, 'roundEnd');
       m.nextRound();

@@ -226,19 +226,31 @@ test('P1: renderer thins hit-spark particles under reduced motion (visual only)'
   assert.ok(/reducedMotion/.test(m[1]), 'drawParticles checks reducedMotion');
 });
 
-test('P1: reduced motion never touches the deterministic simulation', () => {
-  for (const f of ['src/engine.js', 'src/echo_ai.js']) {
-    const src = read(f);
-    assert.ok(!/matchMedia|prefers-reduced-motion|reducedMotion|setReducedMotion/.test(src),
-      f + ' has no reduced-motion branches (physics, hitstop, RNG untouched)');
-  }
+test('P1: reduced motion never touches core simulation physics (v7: only gates KO slow-mo entry)', () => {
+  // v7: the engine has a reducedMotion flag that ONLY gates entry into the
+  // koSlowmo phase (KO slow-motion finish). Core physics, hitstop, damage,
+  // and RNG are never branched on reducedMotion. Verify the flag is only
+  // read in checkRoundEnd, not in updateFighter/resolveCombat/step physics.
+  const src = read('src/engine.js');
+  // The flag may be referenced (v7 KO slow-mo bypass) but must not appear
+  // in the core physics functions.
+  const updateFighterMatch = src.match(/Match\.prototype\.updateFighter\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(updateFighterMatch, 'updateFighter body found');
+  assert.ok(!/reducedMotion/.test(updateFighterMatch[1]), 'updateFighter has no reducedMotion branches');
+  const resolveCombatMatch = src.match(/Match\.prototype\.resolveCombat\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(resolveCombatMatch, 'resolveCombat body found');
+  assert.ok(!/reducedMotion/.test(resolveCombatMatch[1]), 'resolveCombat has no reducedMotion branches');
+  // echo_ai.js must remain completely free of reduced-motion references.
+  const echoSrc = read('src/echo_ai.js');
+  assert.ok(!/matchMedia|prefers-reduced-motion|reducedMotion|setReducedMotion/.test(echoSrc),
+    'echo_ai.js has no reduced-motion branches (AI policy untouched)');
 });
 
 // ---------------------------------------------------- SW cache version bump
-test('SW: cache version is echo-bout-v8 with navigation-only fallback intact', () => {
+test('SW: cache version is echo-bout-v9 with navigation-only fallback intact', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v8'/.test(sw), 'cache name is echo-bout-v8');
-  assert.ok(!/'echo-bout-v7'/.test(sw), 'old v7 cache name gone');
+  assert.ok(/'echo-bout-v9'/.test(sw), 'cache name is echo-bout-v9');
+  assert.ok(!/'echo-bout-v8'/.test(sw), 'old v8 cache name gone');
   assert.ok(/event\.request\.mode\s*===\s*'navigate'/.test(sw), 'navigation-only fallback kept');
   assert.ok(/k\.indexOf\('echo-bout-'\)\s*===\s*0/.test(sw), 'scoped cache pruning kept');
 });

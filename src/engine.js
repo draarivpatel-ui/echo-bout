@@ -42,6 +42,8 @@
   var HITSTOP_SPECIAL = 5;        // impact freeze frames on Echo Surge connect (v6: crisp)
   var HITSTOP_PARRY = 4;          // impact freeze frames on a successful parry (v6: new)
   var HITSTOP_WHIFF = 0;          // whiffed strikes never freeze (v6: explicit zero)
+  var KO_SLOWMO_FRAMES = 18;      // v7: dramatic KO slow-motion finish (0.3s at 60fps)
+  var KO_SLOWMO_SCALE = 3;        // v7: physics steps at 1/3 speed during KO slow-mo
   var MAX_PARTICLES = 80;         // cap on simultaneously live hit-spark particles
   var THROW_TECH_WINDOW = 6;      // post-grab tech lock: defender may tech on
                                   // frames 0..5 after grab contact (6 true frames)
@@ -254,6 +256,22 @@
     this.timeoutWinner = null;
     this.hitstopFrames = 0;      // impact freeze frames remaining (deterministic counter)
     this.particles = [];         // live hit-spark particles (deterministic, seeded RNG)
+    // v7: KO slow-motion finish state (deterministic frame counter, zero Math.random)
+    this.koSlowmoFrames = 0;     // frames remaining in the 18f KO slow-mo finish
+    this.koFlashFrames = 0;      // frames remaining for the impact flash/ring
+    this.reducedMotion = !!opts.reducedMotion; // v7: bypass slow-mo under prefers-reduced-motion
+    this.pendingRoundEnd = null; // v7: {winner, reason} deferred until slow-mo completes
+    this.matchSeed = opts.seed != null ? opts.seed : 12345; // v7: exposed for share summary
+    // v7: per-match stats for the Post-Match Habit Breakdown card.
+    // Tracked deterministically from combat resolution, zero Math.random.
+    this.stats = {
+      p1Hits: 0, p2Hits: 0,           // clean strikes landed
+      p1Parries: 0, p2Parries: 0,     // successful parries
+      p1Throws: 0, p2Throws: 0,       // completed throws (damage dealt)
+      p1Techs: 0, p2Techs: 0,         // throw techs
+      p1Surges: 0, p2Surges: 0,       // Echo Surges landed
+      p1Blocks: 0, p2Blocks: 0        // strikes blocked
+    };
   }
 
   Match.prototype.emit = function (type, data) {
@@ -288,6 +306,15 @@
       // Let KO animation settle; fighters drift to ground.
       this.settleFighter(this.p1);
       this.settleFighter(this.p2);
+      return this.snapshot();
+    }
+
+    // v7: KO slow-motion finish. Physics steps at 1/3 speed for
+    // KO_SLOWMO_FRAMES frames so the round-winning blow lands with dramatic
+    // weight. Fully deterministic: a pure frame counter, zero Math.random.
+    // Bypassed entirely under prefers-reduced-motion (reducedMotion flag).
+    if (this.phase === 'koSlowmo') {
+      this.stepKoSlowmo();
       return this.snapshot();
     }
 
@@ -329,6 +356,39 @@
       f.y += f.vy;
       if (f.y <= 0) { f.y = 0; f.vy = 0; f.airborne = false; }
     }
+    f.stateFrame++;
+  };
+
+  // v7: advance the KO slow-motion finish by one frame. Physics runs at
+  // 1/KO_SLOWMO_SCALE speed (velocities and gravity divided by the scale),
+  // so the KO knockback plays out in dramatic slow motion. After
+  // KO_SLOWMO_FRAMES frames the deferred round end resolves.
+  Match.prototype.stepKoSlowmo = function () {
+    this.koSlowmoFrames--;
+    if (this.koFlashFrames > 0) this.koFlashFrames--;
+    this.settleFighterSlowmo(this.p1);
+    this.settleFighterSlowmo(this.p2);
+    this.updateParticles();
+    if (this.koSlowmoFrames <= 0) {
+      this.koSlowmoFrames = 0;
+      var pending = this.pendingRoundEnd;
+      this.pendingRoundEnd = null;
+      if (pending) this.endRound(pending.winner, pending.reason);
+    }
+  };
+
+  // v7: settle a fighter during KO slow-mo at 1/KO_SLOWMO_SCALE speed.
+  // Same physics as settleFighter but with velocities and gravity scaled
+  // down, so the knockback arc stretches across the slow-mo duration.
+  Match.prototype.settleFighterSlowmo = function (f) {
+    if (f.airborne) {
+      f.vy -= GRAVITY / KO_SLOWMO_SCALE;
+      f.y += f.vy / KO_SLOWMO_SCALE;
+      if (f.y <= 0) { f.y = 0; f.vy = 0; f.airborne = false; }
+    }
+    f.x += f.vx / KO_SLOWMO_SCALE;
+    f.vx *= 0.9;
+    f.x = clamp(f.x, FIGHTER_HALF_WIDTH, STAGE_WIDTH - FIGHTER_HALF_WIDTH);
     f.stateFrame++;
   };
 
@@ -533,6 +593,9 @@
     this.spawnParticles(x, y, 12, ['#39e6ff', '#ffffff', '#9fe8ff'], 2, 5, 12, 20);
     this.lastHit = { by: 0, move: 'throw', blocked: false, parried: false, tech: true, frame: this.frame, shakeDir: 0 };
     this.emit('throwTech', { a: a.id, b: b.id });
+    // v7: stats tracking (both fighters get tech credit)
+    if (a.id === 1) this.stats.p1Techs++; else this.stats.p2Techs++;
+    if (b.id === 1) this.stats.p1Techs++; else this.stats.p2Techs++;
   };
 
   Match.prototype.resolvePush = function () {
@@ -599,6 +662,8 @@
       this.spawnParticles(contactX, contactY, 10, ['#ffe14d', '#fff3d6', '#ffffff'], 2, 5, 14, 20);
       this.lastHit = { by: defender.id, move: hb.move, blocked: false, parried: true, frame: this.frame, shakeDir: defender.facing };
       this.emit('parry', { by: defender.id, against: attacker.id, move: hb.move });
+      // v7: stats tracking
+      if (defender.id === 1) this.stats.p1Parries++; else this.stats.p2Parries++;
       return;
     }
 
@@ -622,6 +687,8 @@
       this.spawnParticles(contactX, contactY, 7, ['#39e6ff', '#9fe8ff', '#ffffff'], 1.5, 4, 10, 16);
       this.lastHit = { by: attacker.id, move: hb.move, blocked: true, parried: false, frame: this.frame, shakeDir: attacker.facing };
       this.emit('block', { by: attacker.id, on: defender.id, move: hb.move, chip: chip });
+      // v7: stats tracking
+      if (defender.id === 1) this.stats.p1Blocks++; else this.stats.p2Blocks++;
     } else {
       // Counter hit: striking an opponent during their own attack.
       var counter = defender.state === STATE.ATTACK;
@@ -655,6 +722,14 @@
       this.emit('hit', { by: attacker.id, on: defender.id, move: hb.move, damage: dmg, health: defender.health, combo: attacker.comboCount, counter: counter });
       if (counter) this.emit('counter', { by: attacker.id, on: defender.id, move: hb.move });
       if (attacker.comboCount >= 2) this.emit('combo', { by: attacker.id, count: attacker.comboCount });
+      // v7: stats tracking
+      if (attacker.id === 1) {
+        this.stats.p1Hits++;
+        if (hb.move === 'special') this.stats.p1Surges++;
+      } else {
+        this.stats.p2Hits++;
+        if (hb.move === 'special') this.stats.p2Surges++;
+      }
     }
 
     if (defender.health <= 0) {
@@ -762,6 +837,8 @@
     this.spawnParticles(contactX, contactY, 10, ['#ffd23e', '#ff9f43', '#ffffff'], 2, 5, 12, 18);
     this.lastHit = { by: attacker.id, move: 'throw', blocked: false, parried: false, frame: this.frame, damage: m.damage, shakeDir: attacker.facing };
     this.emit('throw', { by: attacker.id, on: defender.id, damage: m.damage, health: defender.health });
+    // v7: stats tracking
+    if (attacker.id === 1) this.stats.p1Throws++; else this.stats.p2Throws++;
 
     if (defender.health <= 0) {
       defender.state = STATE.KO;
@@ -816,7 +893,21 @@
     var p1dead = this.p1.health <= 0;
     var p2dead = this.p2.health <= 0;
     if (p1dead || p2dead) {
-      this.endRound(p1dead && p2dead ? 0 : (p2dead ? 1 : 2), 'ko');
+      var winner = p1dead && p2dead ? 0 : (p2dead ? 1 : 2);
+      // v7: dramatic KO slow-motion finish. On a round-winning KO blow,
+      // enter the koSlowmo phase for KO_SLOWMO_FRAMES frames (physics at
+      // 1/3 speed) before resolving the round end. Bypassed entirely under
+      // prefers-reduced-motion: the round ends immediately at full speed.
+      if (!this.reducedMotion) {
+        this.phase = 'koSlowmo';
+        this.phaseFrame = 0;
+        this.koSlowmoFrames = KO_SLOWMO_FRAMES;
+        this.koFlashFrames = KO_SLOWMO_FRAMES;
+        this.pendingRoundEnd = { winner: winner, reason: 'ko' };
+        this.emit('koSlowmo', { winner: winner });
+      } else {
+        this.endRound(winner, 'ko');
+      }
     } else if (this.roundFrame >= ROUND_TIME_FRAMES) {
       // time out: higher health wins, tie -> both (draw)
       var w = this.p1.health === this.p2.health ? 0 : (this.p1.health > this.p2.health ? 1 : 2);
@@ -851,6 +942,10 @@
     this.winner = null;
     this.hitstopFrames = 0;
     this.particles = [];
+    // v7: clean reset of KO slow-mo state for the next round
+    this.koSlowmoFrames = 0;
+    this.koFlashFrames = 0;
+    this.pendingRoundEnd = null;
     this.emit('roundStart', { round: this.round });
     return true;
   };
@@ -865,6 +960,20 @@
       winner: this.winner,
       matchWinner: this.matchWinner,
       hitstopFrames: this.hitstopFrames,
+      // v7: KO slow-mo state for renderer impact flash/ring
+      koSlowmoFrames: this.koSlowmoFrames,
+      koFlashFrames: this.koFlashFrames,
+      koSlowmoActive: this.phase === 'koSlowmo',
+      matchSeed: this.matchSeed,
+      // v7: per-match stats for the Post-Match Habit Breakdown card
+      stats: {
+        p1Hits: this.stats.p1Hits, p2Hits: this.stats.p2Hits,
+        p1Parries: this.stats.p1Parries, p2Parries: this.stats.p2Parries,
+        p1Throws: this.stats.p1Throws, p2Throws: this.stats.p2Throws,
+        p1Techs: this.stats.p1Techs, p2Techs: this.stats.p2Techs,
+        p1Surges: this.stats.p1Surges, p2Surges: this.stats.p2Surges,
+        p1Blocks: this.stats.p1Blocks, p2Blocks: this.stats.p2Blocks
+      },
       particles: this.particles.map(function (p) {
         return {
           x: p.x, y: p.y, vx: p.vx, vy: p.vy,
@@ -954,6 +1063,8 @@
     HITSTOP_SPECIAL: HITSTOP_SPECIAL,
     HITSTOP_PARRY: HITSTOP_PARRY,
     HITSTOP_WHIFF: HITSTOP_WHIFF,
+    KO_SLOWMO_FRAMES: KO_SLOWMO_FRAMES,
+    KO_SLOWMO_SCALE: KO_SLOWMO_SCALE,
     MAX_PARTICLES: MAX_PARTICLES,
     THROW_TECH_WINDOW: THROW_TECH_WINDOW,
     SPECIAL_COST: SPECIAL_COST,

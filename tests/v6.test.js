@@ -212,12 +212,20 @@ test('v6: renderer draw applies directional shakeDir bias from snapshot', () => 
   assert.ok(/dirX/.test(drawBody[1]), 'dirX variable used in shake computation');
 });
 
-test('v6: reduced motion never touches the deterministic simulation', () => {
-  for (const f of ['src/engine.js', 'src/echo_ai.js']) {
-    const src = read(f);
-    assert.ok(!/matchMedia|prefers-reduced-motion|reducedMotion|setReducedMotion/.test(src),
-      f + ' has no reduced-motion branches (physics, hitstop, RNG untouched)');
-  }
+test('v6: reduced motion never touches core simulation physics (v7: only gates KO slow-mo entry)', () => {
+  // v7: the engine has a reducedMotion flag that ONLY gates entry into the
+  // koSlowmo phase. Core physics, hitstop, damage, and RNG are never
+  // branched on reducedMotion. echo_ai.js remains completely clean.
+  const engineSrc = read('src/engine.js');
+  const updateFighterMatch = engineSrc.match(/Match\.prototype\.updateFighter\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(updateFighterMatch, 'updateFighter body found');
+  assert.ok(!/reducedMotion/.test(updateFighterMatch[1]), 'updateFighter has no reducedMotion branches');
+  const resolveCombatMatch = engineSrc.match(/Match\.prototype\.resolveCombat\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(resolveCombatMatch, 'resolveCombat body found');
+  assert.ok(!/reducedMotion/.test(resolveCombatMatch[1]), 'resolveCombat has no reducedMotion branches');
+  const echoSrc = read('src/echo_ai.js');
+  assert.ok(!/matchMedia|prefers-reduced-motion|reducedMotion|setReducedMotion/.test(echoSrc),
+    'echo_ai.js has no reduced-motion branches (AI policy untouched)');
 });
 
 // ------------------------------- v6: How Echo Learned You adaptation summary

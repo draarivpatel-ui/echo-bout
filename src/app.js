@@ -223,6 +223,8 @@
     this.echoDisplay = '';
     this.echoCardLines = null;   // v6: 3-line adaptation summary
     this.echoCardVisible = false; // v6: HUD toggle state
+    this.postMatchLines = null;  // v7: post-match habit breakdown lines
+    this.matchSeed = 0;          // v7: current match seed for share summary
     this.roundIntros = {};
     this.transitionTimer = 0;
     this.replayBuffer = [];
@@ -286,7 +288,7 @@
   // alive in the first second, zero audio until a user gesture, paused when a
   // match starts and reset fresh whenever the menu is shown.
   App.prototype.startAttract = function () {
-    this.attractMatch = new Engine.Match({ roundsToWin: 99, seed: 90210 });
+    this.attractMatch = new Engine.Match({ roundsToWin: 99, seed: 90210, reducedMotion: this.renderer.reducedMotion });
     this.attractAI1 = new EchoAI.SparringAI(5150);
     this.attractAI2 = new EchoAI.SparringAI(6160);
     this.attractActive = true;
@@ -329,6 +331,7 @@
     this.paused = false;
     this.prePauseState = null;
     this.echoCardLines = null;
+    this.postMatchLines = null;
     this.setEchoCardVisible(false);
     if (this.ui.menu) this.ui.menu.classList.remove('hidden');
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
@@ -343,12 +346,14 @@
     this.appState = 'playing';
     this.paused = false;
     this.stopAttract();
-    this.match = new Engine.Match({ roundsToWin: 99, seed: 1000 });
+    this.match = new Engine.Match({ roundsToWin: 99, seed: 1000, reducedMotion: this.renderer.reducedMotion });
+    this.matchSeed = 1000;
     this.ai = new EchoAI.SparringAI(777);
     this.recorder = new Engine.RoundRecorder(1);
     this.echoProfile = null;
     this.echoDisplay = '';
     this.echoCardLines = null;
+    this.postMatchLines = null;
     this.setEchoCardVisible(false);
     this.renderer.mode = 'arcade';
     this.renderer.setArena(0);
@@ -366,8 +371,10 @@
     this.paused = false;
     this.stopAttract();
     this.echoCardLines = null;
+    this.postMatchLines = null;
     this.setEchoCardVisible(false);
-    this.match = new Engine.Match({ roundsToWin: 99, seed: 2000 });
+    this.match = new Engine.Match({ roundsToWin: 99, seed: 2000, reducedMotion: this.renderer.reducedMotion });
+    this.matchSeed = 2000;
     this.ai = new EchoAI.SparringAI(31337);
     this.renderer.mode = 'training';
     this.renderer.showBoxes = true;
@@ -386,13 +393,15 @@
     this.appState = 'playing';
     this.paused = false;
     this.stopAttract();
-    this.match = new Engine.Match({ roundsToWin: 99, seed: 20260214 });
+    this.match = new Engine.Match({ roundsToWin: 99, seed: 20260214, reducedMotion: this.renderer.reducedMotion });
+    this.matchSeed = 20260214;
     this.demo = new EchoAI.GuidedDemo(20260214);
     this.ai = new EchoAI.SparringAI(777);
     this.recorder = new Engine.RoundRecorder(1);
     this.echoProfile = null;
     this.echoDisplay = '';
     this.echoCardLines = null;
+    this.postMatchLines = null;
     this.setEchoCardVisible(false);
     this.renderer.mode = 'arcade';
     this.renderer.setArena(0);
@@ -528,11 +537,16 @@
     }
 
     // round flow (arcade / demo)
+    // v7: KO now transitions fight -> koSlowmo -> roundEnd, so detect roundEnd
+    // from any prior phase (not just 'fight').
     if (this.mode === 'arcade' || this.mode === 'demo') {
-      if (prevPhase === 'fight' && this.match.phase === 'roundEnd') {
-        this.onRoundEnd();
-      } else if (this.match.phase === 'matchEnd' && this.appState === 'playing') {
-        this.onMatchEnd();
+      if (prevPhase !== 'roundEnd' && prevPhase !== 'matchEnd' &&
+          (this.match.phase === 'roundEnd' || this.match.phase === 'matchEnd')) {
+        if (this.match.phase === 'matchEnd') {
+          this.onMatchEnd();
+        } else {
+          this.onRoundEnd();
+        }
       }
     }
 
@@ -642,6 +656,89 @@
     }
   };
 
+  // v7: refresh the Post-Match Habit & Counter Breakdown card from the
+  // engine's measured stats and the Echo profile. Pure DOM text update
+  // using textContent only (zero innerHTML), zero em/en dashes.
+  App.prototype.updatePostMatchCard = function () {
+    if (!this.match) { this.postMatchLines = null; return; }
+    var snap = this.match.snapshot();
+    this.postMatchLines = EchoAI.postMatchBreakdown(
+      snap.stats,
+      this.echoProfile,
+      snap.wins,
+      snap.matchWinner
+    );
+    var ids = ['post-match-line1', 'post-match-line2', 'post-match-line3'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el) el.textContent = this.postMatchLines[i] || '';
+    }
+  };
+
+  // v7: build the share summary text (pure string, zero em/en dashes).
+  // Includes match result, final score, key stats, and the match seed for
+  // deterministic replay verification.
+  App.prototype.buildShareSummary = function () {
+    if (!this.match) return '';
+    var snap = this.match.snapshot();
+    var w = snap.matchWinner;
+    var result = w === 1 ? 'YOU WIN' : (w === 2 ? 'ECHO GHOST WINS' : 'DRAW');
+    var lines = [
+      'Echo Bout Match Result: ' + result,
+      'Final Score: ' + snap.wins[1] + ' - ' + snap.wins[2],
+      'Match Seed: ' + snap.matchSeed
+    ];
+    if (this.postMatchLines) {
+      for (var i = 0; i < this.postMatchLines.length; i++) {
+        if (this.postMatchLines[i]) lines.push(this.postMatchLines[i]);
+      }
+    }
+    lines.push('Reactive Echo Ghost fighting game · Forbidden Finds Jam 1');
+    return lines.join('\n');
+  };
+
+  // v7: copy the share summary to the clipboard. Uses navigator.clipboard
+  // with a textContent-only fallback. Sets a .copied state on the button
+  // for 1.6s (WCAG AA contrast). Zero innerHTML, zero em/en dashes.
+  App.prototype.copyShareSummary = function () {
+    var text = this.buildShareSummary();
+    if (!text) return;
+    var btn = document.getElementById('btn-copy-share');
+    var self = this;
+    function showCopied() {
+      if (!btn) return;
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      self.announce('Match summary copied to clipboard.');
+      setTimeout(function () {
+        btn.textContent = 'Copy Match Seed / Share Summary';
+        btn.classList.remove('copied');
+      }, 1600);
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(showCopied).catch(function () {
+        // Clipboard API rejected (permissions): fall back to execCommand.
+        self.fallbackCopy(text, showCopied);
+      });
+    } else {
+      this.fallbackCopy(text, showCopied);
+    }
+  };
+
+  // v7: execCommand fallback for clipboard copy (older browsers / file://).
+  App.prototype.fallbackCopy = function (text, done) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'absolute';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) { /* copy unavailable */ }
+    document.body.removeChild(ta);
+    if (done) done();
+  };
+
   App.prototype.setEchoCardVisible = function (visible) {
     this.echoCardVisible = !!visible;
     var card = document.getElementById('echo-card');
@@ -710,6 +807,8 @@
     this.appState = 'matchEnd';
     // v6: keep the adaptation card visible on the match-end screen.
     if (this.echoCardLines) this.setEchoCardVisible(true);
+    // v7: populate the Post-Match Habit & Counter Breakdown card.
+    this.updatePostMatchCard();
     var w = this.match.matchWinner;
     var text = w === 1 ? 'YOU WIN' : (w === 2 ? (this.mode === 'demo' ? 'ECHO WINS' : 'ECHO GHOST WINS') : 'DRAW');
     this.renderer.setBanner(text, this.echoDisplay, 100000);
@@ -854,6 +953,12 @@
       getEchoCardLines: function () { return self.echoCardLines; },
       isEchoCardVisible: function () { return self.echoCardVisible; },
       setEchoCardVisible: function (v) { self.setEchoCardVisible(v); },
+      // v7: post-match breakdown + share hooks
+      getPostMatchLines: function () { return self.postMatchLines; },
+      getMatchSeed: function () { return self.matchSeed; },
+      buildShareSummary: function () { return self.buildShareSummary(); },
+      copyShareSummary: function () { self.copyShareSummary(); },
+      updatePostMatchCard: function () { self.updatePostMatchCard(); },
       getFrameData: function () { return self.frameDataLines; },
       isManual: function () { return self.manual; },
       setManual: function (v) { self.manual = !!v; },
@@ -1030,6 +1135,10 @@
       app.setEchoCardVisible(!app.echoCardVisible);
       if (EchoAudio) EchoAudio.click();
     });
+    on('btn-copy-share', function () {
+      app.copyShareSummary();
+      if (EchoAudio) EchoAudio.click();
+    });
 
     global.addEventListener('keydown', function (e) {
       if (e.code === 'Escape') {
@@ -1065,11 +1174,16 @@
 
     // prefers-reduced-motion: suppress screen shake and thin out hit-spark
     // particles. Renderer-only accommodation; the deterministic simulation
-    // (physics, hitboxes, hitstop, RNG) is never affected.
+    // (physics, hitboxes, hitstop, RNG) is never affected. v7: the flag also
+    // propagates to the active Match so KO slow-mo is bypassed (round ends
+    // immediately at full speed instead of the 18-frame slow-mo finish).
     if (global.matchMedia) {
       var motionQuery = global.matchMedia('(prefers-reduced-motion: reduce)');
       var applyMotionPref = function () {
         app.renderer.setReducedMotion(motionQuery.matches);
+        // v7: propagate to active matches so KO slow-mo is bypassed.
+        if (app.match) app.match.reducedMotion = motionQuery.matches;
+        if (app.attractMatch) app.attractMatch.reducedMotion = motionQuery.matches;
       };
       applyMotionPref();
       if (motionQuery.addEventListener) motionQuery.addEventListener('change', applyMotionPref);

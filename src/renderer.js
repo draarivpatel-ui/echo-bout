@@ -168,6 +168,13 @@
       this.drawFighter(snap.p2, arena, false);
       this.drawFighter(snap.p1, arena, true);
       if (snap.particles && snap.particles.length) this.drawParticles(snap.particles);
+      // v7: KO slow-mo impact flash/ring at the knockout contact point.
+      // Subtle expanding ring + fading flash during the 18-frame slow-mo.
+      // Suppressed under reduced motion (defense in depth; the engine
+      // already bypasses slow-mo entirely when reducedMotion is set).
+      if (snap.koFlashFrames > 0 && !this.reducedMotion) {
+        this.drawKoFlash(snap);
+      }
       if (this.showBoxes) {
         this.drawBoxes(snap.p1, '#39e6ff');
         this.drawBoxes(snap.p2, '#ff5d73');
@@ -271,6 +278,46 @@
       // world y grows up; canvas y grows down (world transform handles flip)
       ctx.beginPath();
       ctx.arc(p.x, -p.y, p.size * (0.4 + 0.6 * alpha), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  // v7: KO slow-motion impact flash and expanding ring. Drawn at the KO
+  // contact point (midpoint between the two fighters) during the 18-frame
+  // slow-mo finish. A subtle white-gold flash fades out while a thin ring
+  // expands outward. Fully deterministic: driven by snap.koFlashFrames.
+  // Suppressed under reduced motion (the engine also bypasses slow-mo
+  // entirely when reducedMotion is set, so this is defense in depth).
+  Renderer.prototype.drawKoFlash = function (snap) {
+    var ctx = this.ctx;
+    var total = Engine.KO_SLOWMO_FRAMES;
+    var remaining = snap.koFlashFrames;
+    var progress = 1 - remaining / total; // 0 -> 1 over the slow-mo
+    // Contact point: midpoint between the fighters at chest height.
+    var cx = (snap.p1.x + snap.p2.x) / 2;
+    var cy = -50; // world y grows up; chest height is ~50 units up
+
+    // Expanding ring: radius grows from 10 to 80 world units.
+    var ringR = 10 + progress * 70;
+    var ringAlpha = Math.max(0, 1 - progress) * 0.6;
+    ctx.strokeStyle = '#fff3d6';
+    ctx.lineWidth = 3 * (1 - progress * 0.5);
+    ctx.globalAlpha = ringAlpha;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Inner flash: bright core that fades quickly.
+    var flashAlpha = Math.max(0, 1 - progress * 2.5) * 0.5;
+    if (flashAlpha > 0) {
+      var grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, 30);
+      grad.addColorStop(0, 'rgba(255, 243, 214, ' + flashAlpha + ')');
+      grad.addColorStop(1, 'rgba(255, 210, 62, 0)');
+      ctx.fillStyle = grad;
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 30, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
