@@ -605,3 +605,35 @@ test('v8: scripts/check.js includes tests/v8.test.js in JS_FILES', () => {
   const check = read('scripts/check.js');
   assert.ok(/v8\.test\.js/.test(check), 'check.js references v8.test.js');
 });
+
+// ============================================ v8 R2: P1/P2 regressions
+test('v8 R2: gauntlet best-record grade uses explicit rank S > A > B > C (never string compare)', () => {
+  const app = read('src/app.js');
+  assert.ok(/GRADE_RANK\s*=\s*\{\s*S:\s*4,\s*A:\s*3,\s*B:\s*2,\s*C:\s*1\s*\}/.test(app), 'GRADE_RANK map missing');
+  assert.ok(/curRank\s*>\s*prevRank/.test(app), 'grade comparison does not use numeric rank');
+  assert.ok(!/grade\s*<\s*prevBest\.grade/.test(app), 'inverted lexicographic grade comparison still present');
+});
+
+test('v8 R2: gauntlet tracks peak P1 combo live per frame in stepSimulation', () => {
+  const app = read('src/app.js');
+  assert.ok(/this\.gauntletStageBestCombo\s*=\s*0/.test(app), 'gauntletStageBestCombo not initialized per stage');
+  assert.ok(/liveCombo\s*=\s*this\.snap\.p1\.comboCount/.test(app), 'stepSimulation does not poll live comboCount');
+  assert.ok(/stagePeak\s*=\s*Math\.max\(this\.gauntletStageBestCombo/.test(app), 'onGauntletStageEnd does not record stagePeak');
+});
+
+test('v8 R2: active gauntlet pip uses distinct high-contrast border token', () => {
+  const css = read('styles.css');
+  const rule = css.match(/\.gauntlet-pip\.pip-active\s*\{[^}]*\}/);
+  assert.ok(rule, 'pip-active rule missing');
+  assert.ok(/border-color:\s*var\(--ink\)/.test(rule[0]), 'pip-active border-color does not use var(--ink)');
+});
+
+test('v8 R2: non-gauntlet mode entry resets gauntletStage and hides pips', () => {
+  const app = read('src/app.js');
+  for (const fn of ['startArcade', 'startTraining', 'startDemo']) {
+    const start = app.indexOf(`App.prototype.${fn}`);
+    const body = app.slice(start, start + 350);
+    assert.ok(/this\.gauntletStage\s*=\s*0/.test(body), `${fn} does not reset gauntletStage`);
+    assert.ok(/this\.updateGauntletPips\(\)/.test(body), `${fn} does not update gauntlet pips`);
+  }
+});

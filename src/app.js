@@ -360,6 +360,8 @@
     this.mode = 'arcade';
     this.appState = 'playing';
     this.paused = false;
+    this.gauntletStage = 0;
+    this.updateGauntletPips();
     this.stopAttract();
     this.match = new Engine.Match({ roundsToWin: 99, seed: 1000, reducedMotion: this.renderer.reducedMotion });
     this.matchSeed = 1000;
@@ -384,6 +386,8 @@
     this.mode = 'training';
     this.appState = 'playing';
     this.paused = false;
+    this.gauntletStage = 0;
+    this.updateGauntletPips();
     this.stopAttract();
     this.echoCardLines = null;
     this.postMatchLines = null;
@@ -407,6 +411,8 @@
     this.mode = 'demo';
     this.appState = 'playing';
     this.paused = false;
+    this.gauntletStage = 0;
+    this.updateGauntletPips();
     this.stopAttract();
     this.match = new Engine.Match({ roundsToWin: 99, seed: 20260214, reducedMotion: this.renderer.reducedMotion });
     this.matchSeed = 20260214;
@@ -453,6 +459,7 @@
 
   App.prototype.startGauntletStage = function (stage) {
     this.gauntletStage = stage;
+    this.gauntletStageBestCombo = 0;
     this.appState = 'playing';
     this.paused = false;
     // Each gauntlet stage is a single-round match for quick judge pace.
@@ -543,20 +550,16 @@
     var w = this.match.matchWinner;
     var won = w === 1;
     var snap = this.match.snapshot();
-    var bestCombo = Math.max(snap.p1.comboCount || 0, this.gauntletBestCombo);
-    // Track the best combo across the whole gauntlet run.
-    if (snap.stats) {
-      // Approximate best combo from hits landed (combo counter resets).
-      bestCombo = Math.max(bestCombo, snap.p1.comboCount || 0);
-    }
-    this.gauntletBestCombo = bestCombo;
+    var stagePeak = Math.max(this.gauntletStageBestCombo || 0, snap.p1.comboCount || 0);
+    this.gauntletStageBestCombo = stagePeak;
+    this.gauntletBestCombo = Math.max(this.gauntletBestCombo || 0, stagePeak);
     if (won) this.gauntletTotalRoundsWon++;
 
     this.gauntletResults.push({
       stage: this.gauntletStage,
       won: won,
       roundsWon: won ? 1 : 0,
-      bestCombo: snap.p1.comboCount || 0
+      bestCombo: stagePeak
     });
 
     // Accumulate habits for the stage 3 Echo boss.
@@ -599,10 +602,14 @@
     var grade = EchoAI.gauntletGrade(stagesCleared, this.gauntletTotalRoundsWon, this.gauntletBestCombo, 0);
 
     // Update best record in localStorage (safe fallback when blocked).
+    // Rank S > A > B > C explicitly so lexicographic order ('A' < 'S') never overwrites S with A.
+    var GRADE_RANK = { S: 4, A: 3, B: 2, C: 1 };
+    var curRank = GRADE_RANK[grade] || 0;
     var prevBest = this.gauntletBestRecord;
+    var prevRank = prevBest ? (GRADE_RANK[prevBest.grade] || 0) : 0;
     var newBest = null;
     if (!prevBest || stagesCleared > prevBest.stagesCleared ||
-        (stagesCleared === prevBest.stagesCleared && grade < prevBest.grade)) {
+        (stagesCleared === prevBest.stagesCleared && curRank > prevRank)) {
       newBest = { stagesCleared: stagesCleared, grade: grade, roundsWon: this.gauntletTotalRoundsWon };
       this.saveBestGauntlet(newBest);
       this.gauntletBestRecord = newBest;
@@ -795,6 +802,13 @@
     var prevP2State = this.match.p2.state;
     this.match.step(inputs[0], inputs[1]);
     this.snap = this.match.snapshot();
+
+    // Track peak P1 combo live during gauntlet stages (comboCount resets on drop).
+    if (this.mode === 'gauntlet' && this.snap && this.snap.p1) {
+      var liveCombo = this.snap.p1.comboCount || 0;
+      if (liveCombo > (this.gauntletStageBestCombo || 0)) this.gauntletStageBestCombo = liveCombo;
+      if (liveCombo > (this.gauntletBestCombo || 0)) this.gauntletBestCombo = liveCombo;
+    }
 
     // audio triggers from events
     if (EchoAudio) this.playEventSounds();

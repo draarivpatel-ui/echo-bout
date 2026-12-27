@@ -134,7 +134,7 @@ No build step, no dependencies, no network:
 ## Develop
 
 ```sh
-npm test        # 398 deterministic unit tests (node --test tests/)
+npm test        # 402 deterministic unit tests (node --test tests/)
 npm run check   # syntax check all JS + static hygiene (0 external URLs, 0 em/en dashes, .nojekyll, LICENSE)
 npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge, frame data, modes, pause, replay, touch targets, overflow, console errors)
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)

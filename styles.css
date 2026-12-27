@@ -437,7 +437,7 @@ button.big:hover, button.big:focus-visible {
 
 .gauntlet-pip.pip-active {
   background: var(--accent2);
-  border-color: var(--accent2);
+  border-color: var(--ink);
   color: #0b1026;
 }
 
