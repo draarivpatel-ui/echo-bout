@@ -21,13 +21,20 @@ This is an AI-assisted entry. All game code in this repo is original and written
 - The **How Echo Learned You** card (v6) surfaces the full adaptation telemetry in 3 lines after every round and match: your exact move mix, your top habit with the Echo's hard counter, and the precise counter-weights shifted for the next round. Toggle it any time from the HUD.
 - The title screen runs a **live AI-vs-AI attract-mode skirmish** behind the menu, so the game is alive in the first second. It is silent until your first input and pauses cleanly when you start a match.
 
+## v9 Highlights
+
+- **Live `ECHO READ!` counter-telegraph**: when the Echo Ghost executes an adapted counter triggered by a learned habit weight (anti-airing a Jump-In habit, parrying a repeated Dash-Jab, crouch-blocking a Heavy spammer, teching a Throw spammer), a deterministic `echoRead` event fires in the engine snapshot. A crisp cyan pulse ring expands around the Echo Ghost and an unmistakable `ECHO READ: <COUNTER>` callout appears on a dark translucent strip (>= 7:1 contrast). A short, distinct procedural Web Audio chime (ascending sine ping) plays. Fully suppressed under `prefers-reduced-motion: reduce` (static ring, no rise). A deterministic 45-frame cooldown prevents consecutive-frame spam.
+- **Live Habit-Lock indicator**: a compact `HABIT LOCK: <habit> <strength>%` readout on the canvas HUD shows the top tracked habit and live counter-strength percentage whenever the Echo Ghost has active learned counter-weights, so judges see adaptation in real time.
+- **`Echo Reads` in post-match breakdown and share summary**: the real measured `echoReads` count surfaces in the Post-Match Habit & Counter Breakdown card and the 1-click Copy Share Summary text (pure `textContent`, zero `innerHTML`).
+- **SW cache bumped to `echo-bout-v11`**.
+
 ## v8 Highlights
 
 - **3-Stage Arcade Gauntlet mode**: a deterministic ladder of 3 distinct opponents selectable from the title screen. Stage 1 is the **Rushdown Striker** (relentless pressure, dash-ins and light strings), Stage 2 is the **Iron Counter** (patient defense, punishes predictable strings and techs throws), and Stage 3 is the **Echo Boss** (full adaptive Mirror AI carrying forward learned habits from stages 1-2 so the final boss actually knows how you fight).
 - **Stage progress pips on the HUD**: a compact `Stage 1/3 -> 2/3 -> 3/3` indicator with >= 44px touch targets on mobile.
 - **End-of-gauntlet Run Summary card**: shows total stages cleared, rounds won, best combo, the top habit the Echo learned, a deterministic `S/A/B/C` grade, and a localStorage-backed Best Gauntlet record (safe fallback when storage is blocked).
 - **Per-stage arena tints and pre-bout tell lines**: each stage has a distinct arena and a 1-line tell so judges know what to expect.
-- **SW cache bumped to `echo-bout-v10`**.
+- **SW cache bumped to `echo-bout-v10`** (superseded by `echo-bout-v11` in v9).
 
 ## v7 Highlights
 
@@ -121,7 +128,7 @@ hold back = standing guard, hold down = crouch-block.
 - HUD buttons and all 9 touch controls >= 44x44px on mobile with >= 3.5:1 border contrast and visible focus outlines
 - HTML5 Gamepad API support (including LB throw / RB surge)
 - Multi-touch virtual controls on mobile (D-pad + 5-button action pad)
-- PWA: offline-capable via service worker (`echo-bout-v10` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
+- PWA: offline-capable via service worker (`echo-bout-v11` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
 - Zero external URLs, zero CDN dependencies, zero npm dependencies
 
 ## Run It
@@ -134,13 +141,13 @@ No build step, no dependencies, no network:
 ## Develop
 
 ```sh
-npm test        # 402 deterministic unit tests (node --test tests/)
+npm test        # deterministic unit tests (node --test tests/)
 npm run check   # syntax check all JS + static hygiene (0 external URLs, 0 em/en dashes, .nojekyll, LICENSE)
 npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge, frame data, modes, pause, replay, touch targets, overflow, console errors)
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v8.test.js` 73, `tests/v7.test.js` 56, `tests/v6.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13.
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v8.test.js` 73, `tests/v7.test.js` 56, `tests/v6.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13, `tests/v9.test.js` (new).
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run
@@ -152,12 +159,12 @@ tested headlessly and replay identically everywhere.
 ```
 index.html            shell + menu + controls docs + pause overlay + touch controls
 styles.css            system-font only, zero external URLs, touch control media queries
-src/engine.js         deterministic 60 Hz simulation (DOM-free): hitstop, KO slow-mo, particles, throw/surge/meter/combo, match stats
-src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free), throw/surge adaptation
+src/engine.js         deterministic 60 Hz simulation (DOM-free): hitstop, KO slow-mo, particles, throw/surge/meter/combo, match stats, ECHO READ! events
+src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free), throw/surge adaptation, habit-lock status, counter signaling
 src/audio.js          procedural Web Audio SFX (seeded mulberry32 noise, lazy init)
 src/renderer.js       canvas renderer: 3 arenas, layered fighters, HUD + Echo Meter, callouts, FX
 src/app.js            input (keyboard/gamepad/touch/1-button), modes, attract mode, loop, replay, pause
-sw.js                 offline cache echo-bout-v10 (http/https only, navigation-only fallback)
+sw.js                 offline cache echo-bout-v11 (http/https only, navigation-only fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages

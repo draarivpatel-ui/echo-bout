@@ -49,6 +49,8 @@
                                   // frames 0..5 after grab contact (6 true frames)
   var SPECIAL_COST = 50;          // Echo Surge costs 50% of the 0-100 Echo Meter
   var METER_MAX = 100;
+  var ECHO_READ_COOLDOWN = 45;    // v9: min frames between ECHO READ! events (no spam)
+  var ECHO_READ_FLASH_FRAMES = 30; // v9: frames the cyan telegraph ring + callout stay visible
   // Echo Meter gains (deterministic integers, capped to [0, METER_MAX]).
   var METER_HIT_LIGHT = 6;
   var METER_HIT_HEAVY = 10;
@@ -272,14 +274,38 @@
       p1Throws: 0, p2Throws: 0,       // completed throws (damage dealt)
       p1Techs: 0, p2Techs: 0,         // throw techs
       p1Surges: 0, p2Surges: 0,       // Echo Surges landed
-      p1Blocks: 0, p2Blocks: 0        // strikes blocked
+      p1Blocks: 0, p2Blocks: 0,       // strikes blocked
+      echoReads: 0                    // v9: ECHO READ! counters fired by the Echo Ghost
     };
+    // v9: ECHO READ! counter-telegraph state. When the Echo Ghost executes an
+    // adapted counter triggered by a learned habit weight, the app calls
+    // tryEchoRead(kind). A deterministic cooldown prevents consecutive-frame
+    // spam; the flash counter drives the renderer's cyan pulse ring + callout.
+    this.echoReadCooldown = 0;   // frames until the next echoRead may fire
+    this.echoReadFlashFrames = 0; // frames remaining for the telegraph visual
+    this.echoReadKind = '';       // counter kind of the most recent echoRead
   }
 
   Match.prototype.emit = function (type, data) {
     var e = { type: type, frame: this.frame };
     if (data) for (var k in data) e[k] = data[k];
     this.events.push(e);
+  };
+
+  // v9: ECHO READ! counter-telegraph. Called by the app when the Echo Ghost
+  // executes an adapted counter triggered by a learned habit weight (anti-air,
+  // parry, guard, throw tech). Fully deterministic: a pure frame cooldown
+  // gates firing, zero Math.random. Returns true if the event fired.
+  Match.prototype.tryEchoRead = function (kind) {
+    if (this.phase !== 'fight') return false;
+    if (this.echoReadCooldown > 0) return false;
+    if (!kind) return false;
+    this.echoReadCooldown = ECHO_READ_COOLDOWN;
+    this.echoReadFlashFrames = ECHO_READ_FLASH_FRAMES;
+    this.echoReadKind = kind;
+    this.stats.echoReads++;
+    this.emit('echoRead', { kind: kind, count: this.stats.echoReads });
+    return true;
   };
 
   Match.prototype.step = function (in1, in2) {
@@ -325,6 +351,10 @@
 
     // ---- fight phase ----
     this.roundFrame++;
+
+    // v9: decrement ECHO READ! cooldown and telegraph flash timers.
+    if (this.echoReadCooldown > 0) this.echoReadCooldown--;
+    if (this.echoReadFlashFrames > 0) this.echoReadFlashFrames--;
 
     // Hitstop: freeze both fighters on impact for a few frames to sell
     // weight. Pure counter, zero Math.random, fully deterministic. Particles
@@ -982,6 +1012,10 @@
     this.koSlowmoFrames = 0;
     this.koFlashFrames = 0;
     this.pendingRoundEnd = null;
+    // v9: clean reset of ECHO READ! cooldown + telegraph for the next round
+    this.echoReadCooldown = 0;
+    this.echoReadFlashFrames = 0;
+    this.echoReadKind = '';
     this.emit('roundStart', { round: this.round });
     return true;
   };
@@ -1008,8 +1042,13 @@
         p1Throws: this.stats.p1Throws, p2Throws: this.stats.p2Throws,
         p1Techs: this.stats.p1Techs, p2Techs: this.stats.p2Techs,
         p1Surges: this.stats.p1Surges, p2Surges: this.stats.p2Surges,
-        p1Blocks: this.stats.p1Blocks, p2Blocks: this.stats.p2Blocks
+        p1Blocks: this.stats.p1Blocks, p2Blocks: this.stats.p2Blocks,
+        echoReads: this.stats.echoReads
       },
+      // v9: ECHO READ! telegraph state for the renderer
+      echoReadCooldown: this.echoReadCooldown,
+      echoReadFlashFrames: this.echoReadFlashFrames,
+      echoReadKind: this.echoReadKind,
       particles: this.particles.map(function (p) {
         return {
           x: p.x, y: p.y, vx: p.vx, vy: p.vy,
@@ -1105,6 +1144,8 @@
     THROW_TECH_WINDOW: THROW_TECH_WINDOW,
     SPECIAL_COST: SPECIAL_COST,
     METER_MAX: METER_MAX,
+    ECHO_READ_COOLDOWN: ECHO_READ_COOLDOWN,
+    ECHO_READ_FLASH_FRAMES: ECHO_READ_FLASH_FRAMES,
     COMBO_SCALING: COMBO_SCALING,
     MOVES: MOVES,
     STATE: STATE,

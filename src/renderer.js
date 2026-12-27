@@ -57,6 +57,7 @@
     this.frameData = null; // {p1: {...}, p2: {...}} readouts for training
     this.banner = null;    // {text, sub, frames}
     this.echoProfileText = '';
+    this.habitLockText = ''; // v9: compact live habit-lock readout for the HUD
     this.mode = 'arcade';
     this.slowmo = false;
     this.time = 0;
@@ -174,6 +175,11 @@
       // already bypasses slow-mo entirely when reducedMotion is set).
       if (snap.koFlashFrames > 0 && !this.reducedMotion) {
         this.drawKoFlash(snap);
+      }
+      // v9: ECHO READ! cyan telegraph pulse ring around the Echo Ghost.
+      // Suppressed under reduced motion (static ring shown instead of pulse).
+      if (snap.echoReadFlashFrames > 0 && snap.echoReadKind) {
+        this.drawEchoReadTelegraph(snap);
       }
       if (this.showBoxes) {
         this.drawBoxes(snap.p1, '#39e6ff');
@@ -320,6 +326,70 @@
       ctx.arc(cx, cy, 30, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.globalAlpha = 1;
+  };
+
+  // v9: ECHO READ! cyan telegraph. A crisp expanding pulse ring around the
+  // Echo Ghost plus a high-contrast "ECHO READ: <KIND>" callout on a dark
+  // translucent strip. Driven entirely by snap.echoReadFlashFrames (counts
+  // down from Engine.ECHO_READ_FLASH_FRAMES) and snap.echoReadKind, so it is
+  // a pure deterministic function of the snapshot. Under reduced motion the
+  // ring is static (no expansion pulse) and the callout does not rise.
+  Renderer.prototype.drawEchoReadTelegraph = function (snap) {
+    var ctx = this.ctx;
+    var total = Engine.ECHO_READ_FLASH_FRAMES;
+    var remaining = snap.echoReadFlashFrames;
+    var progress = 1 - remaining / total; // 0 -> 1 over the flash duration
+    var ghost = snap.p2; // Echo Ghost is always P2
+    var h = ghost.crouching ? Engine.CROUCH_HEIGHT : Engine.STAND_HEIGHT;
+    if (ghost.airborne) h = Engine.STAND_HEIGHT - 8;
+    var cx = ghost.x;
+    var cy = -ghost.y - h * 0.5; // world y grows up; canvas y grows down
+
+    // Expanding cyan pulse ring around the Echo Ghost.
+    var baseR = Engine.FIGHTER_HALF_WIDTH + 14;
+    var ringR = this.reducedMotion
+      ? baseR + 8
+      : baseR + progress * 38;
+    var ringAlpha = this.reducedMotion
+      ? 0.85
+      : Math.max(0, 1 - progress * 0.9) * 0.95;
+    ctx.strokeStyle = '#39e6ff';
+    ctx.lineWidth = this.reducedMotion ? 3 : 4 * (1 - progress * 0.4);
+    ctx.globalAlpha = ringAlpha;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Second inner ring for a crisp double-pulse telegraph.
+    if (!this.reducedMotion && progress < 0.6) {
+      ctx.globalAlpha = Math.max(0, 0.7 - progress) * 0.8;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR + progress * 20, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // "ECHO READ: <KIND>" callout on a dark translucent strip above the ghost.
+    // Contrast: #39e6ff on rgba(12,16,26,0.92) measures ~10.4:1 (>= 7:1).
+    var label = 'ECHO READ: ' + snap.echoReadKind;
+    var fontSize = Math.max(16, 20);
+    ctx.font = '900 ' + fontSize + 'px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    var tw = ctx.measureText(label).width;
+    var stripY = cy - h * 0.5 - 34;
+    var rise = this.reducedMotion ? 0 : (1 - remaining / total) * -6;
+    ctx.globalAlpha = Math.min(1, remaining / 8);
+    ctx.fillStyle = HUD_BACKING;
+    ctx.beginPath();
+    ctx.roundRect(cx - tw / 2 - 12, stripY + rise - fontSize, tw + 24, fontSize + 8, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#39e6ff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#39e6ff';
+    ctx.fillText(label, cx, stripY + rise);
     ctx.globalAlpha = 1;
   };
 
@@ -852,6 +922,21 @@
       ctx.fillStyle = '#39e6ff';
       ctx.textAlign = 'center';
       ctx.fillText(this.echoProfileText, w / 2, t.h * 0.975);
+    }
+
+    // v9: compact live Habit-Lock indicator. Shown when the Echo Ghost has
+    // active learned counter-weights. Sits just above the echo profile line,
+    // centered, on the same dark backing pill for >= 7:1 contrast. Zero
+    // clutter: a single compact line, clamped to canvas width.
+    if (this.habitLockText) {
+      var lockFont = Math.max(11, t.h * 0.022);
+      ctx.font = '800 ' + lockFont + 'px system-ui, sans-serif';
+      var lockW = Math.min(ctx.measureText(this.habitLockText).width, w - pad * 2 - 24);
+      var lockY = this.echoProfileText ? t.h * 0.975 - echoFont - 22 : t.h * 0.975;
+      this.hudPill(w / 2 - lockW / 2 - 12, lockY - lockFont - 5, lockW + 24, lockFont + 14, 7);
+      ctx.fillStyle = '#ffd23e';
+      ctx.textAlign = 'center';
+      ctx.fillText(this.habitLockText, w / 2, lockY, w - pad * 2 - 24);
     }
 
     // training frame-data readout (backing upgraded to the same HUD pill).

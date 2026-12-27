@@ -221,6 +221,7 @@
     this.recorder = null;
     this.echoProfile = null;
     this.echoDisplay = '';
+    this.habitLockText = '';     // v9: compact live habit-lock HUD readout
     this.echoCardLines = null;   // v6: 3-line adaptation summary
     this.echoCardVisible = false; // v6: HUD toggle state
     this.postMatchLines = null;  // v7: post-match habit breakdown lines
@@ -340,6 +341,8 @@
     this.prePauseState = null;
     this.echoCardLines = null;
     this.postMatchLines = null;
+    this.habitLockText = '';
+    this.renderer.habitLockText = '';
     this.gauntletStage = 0;
     this.gauntletResults = [];
     this.gauntletHabits = null;
@@ -369,12 +372,14 @@
     this.recorder = new Engine.RoundRecorder(1);
     this.echoProfile = null;
     this.echoDisplay = '';
+    this.habitLockText = '';
     this.echoCardLines = null;
     this.postMatchLines = null;
     this.setEchoCardVisible(false);
     this.renderer.mode = 'arcade';
     this.renderer.setArena(0);
     this.renderer.echoProfileText = '';
+    this.renderer.habitLockText = '';
     this.renderer.setBanner('ROUND 1', 'Sunlit Courtyard: Sparring', 110);
     this.hideMenu();
     this.snap = this.match.snapshot();
@@ -391,6 +396,7 @@
     this.stopAttract();
     this.echoCardLines = null;
     this.postMatchLines = null;
+    this.habitLockText = '';
     this.setEchoCardVisible(false);
     this.match = new Engine.Match({ roundsToWin: 99, seed: 2000, reducedMotion: this.renderer.reducedMotion });
     this.matchSeed = 2000;
@@ -399,6 +405,7 @@
     this.renderer.showBoxes = true;
     this.renderer.setArena(1);
     this.renderer.echoProfileText = '';
+    this.renderer.habitLockText = '';
     this.renderer.setBanner('TRAINING LAB', 'Hitboxes ON, R = slow-mo replay', 110);
     this.replayBuffer = [];
     this.hideMenu();
@@ -421,11 +428,14 @@
     this.recorder = new Engine.RoundRecorder(1);
     this.echoProfile = null;
     this.echoDisplay = '';
+    this.habitLockText = '';
     this.echoCardLines = null;
     this.postMatchLines = null;
     this.setEchoCardVisible(false);
     this.renderer.mode = 'arcade';
     this.renderer.setArena(0);
+    this.renderer.echoProfileText = '';
+    this.renderer.habitLockText = '';
     this.renderer.setBanner('GUIDED DEMO', 'Deterministic AI vs Echo exhibition', 110);
     this.hideMenu();
     this.snap = this.match.snapshot();
@@ -469,9 +479,11 @@
     this.recorder = new Engine.RoundRecorder(1);
     this.echoProfile = null;
     this.echoDisplay = '';
+    this.habitLockText = '';
     this.echoCardLines = null;
     this.postMatchLines = null;
     this.setEchoCardVisible(false);
+    this.renderer.habitLockText = '';
 
     // Select the AI opponent for this stage.
     if (stage === 1) {
@@ -495,6 +507,7 @@
     this.renderer.mode = 'arcade';
     this.renderer.setArena(EchoAI.gauntletArena(stage));
     this.renderer.echoProfileText = this.echoDisplay;
+    this.updateHabitLock();
     var tell = EchoAI.gauntletTell(stage);
     var arenaName = this.renderer.arena().name;
     this.renderer.setBanner('STAGE ' + stage + '/3', tell, 140);
@@ -801,6 +814,14 @@
     var prevP1State = this.match.p1.state;
     var prevP2State = this.match.p2.state;
     this.match.step(inputs[0], inputs[1]);
+    // v9: if the Echo AI fired an adapted counter this frame (triggered by a
+    // learned habit weight), forward it to the engine's ECHO READ! event.
+    // The engine's deterministic cooldown gates firing; stats.echoReads
+    // increments only when tryEchoRead actually fires.
+    if (this.ai && typeof this.ai.consumePendingCounter === 'function') {
+      var counterKind = this.ai.consumePendingCounter();
+      if (counterKind) this.match.tryEchoRead(counterKind);
+    }
     this.snap = this.match.snapshot();
 
     // Track peak P1 combo live during gauntlet stages (comboCount resets on drop).
@@ -857,7 +878,7 @@
     }
 
     // on-canvas event callouts: combo milestones, COUNTER!, PARRY!,
-    // THROW TECH! and ECHO SURGE!
+    // THROW TECH!, ECHO SURGE! and ECHO READ!
     for (var c = 0; c < this.snap.events.length; c++) {
       var cev = this.snap.events[c];
       if (cev.type === 'combo') {
@@ -870,6 +891,10 @@
         this.renderer.addCallout('THROW TECH!', '#9fe8ff', 60);
       } else if (cev.type === 'special') {
         this.renderer.addCallout('ECHO SURGE!', '#39e6ff', 55);
+      } else if (cev.type === 'echoRead') {
+        // v9: ECHO READ! callout. The renderer also draws the cyan pulse ring
+        // around the Echo Ghost via snap.echoReadFlashFrames.
+        this.renderer.addCallout('ECHO READ: ' + cev.kind, '#39e6ff', 55);
       }
     }
 
@@ -881,6 +906,7 @@
       else if (aev.type === 'ko') this.announce('Knockout!');
       else if (aev.type === 'throwTech') this.announce('Throw tech!');
       else if (aev.type === 'special') this.announce('Echo Surge!');
+      else if (aev.type === 'echoRead') this.announce('Echo read: ' + aev.kind + '.');
       else if (aev.type === 'roundEnd') {
         this.announce(aev.winner === 1 ? 'Round over. Player 1 wins the round.' :
           (aev.winner === 2 ? 'Round over. Player 2 wins the round.' : 'Round over. Draw.'));
@@ -937,9 +963,20 @@
           EchoAudio.ko();
         } else if (ev.type === 'fight') {
           EchoAudio.bell();
+        } else if (ev.type === 'echoRead') {
+          EchoAudio.echoRead();
         }
       } catch (e) { /* audio must never break the game */ }
     }
+  };
+
+  // v9: refresh the compact live Habit-Lock HUD readout from the current
+  // profile. Shows the top tracked habit + counter-strength percentage when
+  // the Echo Ghost has active learned counter-weights; empty otherwise.
+  App.prototype.updateHabitLock = function () {
+    var status = this.echoProfile ? EchoAI.habitLockStatus(this.echoProfile) : null;
+    this.habitLockText = status ? status.text : '';
+    this.renderer.habitLockText = this.habitLockText;
   };
 
   // v6: refresh the "How Echo Learned You" card from the current profile.
@@ -1054,6 +1091,7 @@
       this.echoProfile = EchoAI.analyzeHabits(this.recorder);
       this.echoDisplay = EchoAI.profileToDisplay(this.echoProfile);
       this.updateEchoCard();
+      this.updateHabitLock();
       // Auto-show the card on round end so judges see the adaptation.
       this.setEchoCardVisible(true);
     }
@@ -1093,6 +1131,7 @@
     this.recorder = new Engine.RoundRecorder(1);
     this.renderer.setArena(nextRound - 1);
     this.renderer.echoProfileText = this.echoDisplay;
+    this.updateHabitLock();
     var arenaName = this.renderer.arena().name;
     this.renderer.setBanner('ROUND ' + nextRound, arenaName + (this.echoProfile ? ': Echo Ghost' : ''), 110);
     this.announce('Round ' + nextRound + ' on ' + arenaName + '.');
@@ -1254,6 +1293,20 @@
       // v7: post-match breakdown + share hooks
       getPostMatchLines: function () { return self.postMatchLines; },
       getMatchSeed: function () { return self.matchSeed; },
+      // v9: ECHO READ! hooks
+      getEchoReads: function () {
+        return self.match ? self.match.stats.echoReads : 0;
+      },
+      getHabitLockText: function () { return self.habitLockText; },
+      getEchoReadState: function () {
+        if (!self.match) return null;
+        return {
+          cooldown: self.match.echoReadCooldown,
+          flashFrames: self.match.echoReadFlashFrames,
+          kind: self.match.echoReadKind,
+          reads: self.match.stats.echoReads
+        };
+      },
       buildShareSummary: function () { return self.buildShareSummary(); },
       copyShareSummary: function () { self.copyShareSummary(); },
       updatePostMatchCard: function () { self.updatePostMatchCard(); },

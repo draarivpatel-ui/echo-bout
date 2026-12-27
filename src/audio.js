@@ -173,6 +173,16 @@
       if (!tryInit()) return;
       playTone(1200, 0.1, 'square', 0.2, 2400);
       playTone(1800, 0.08, 'sine', 0.15, 3000);
+    },
+    // v9: ECHO READ! chime. A short, distinct two-tone ascending ping that
+    // cuts through combat audio: bright sine at 2000 Hz sliding up to 3200 Hz,
+    // then a confirming fifth at 2667 Hz. Deterministic (fixed frequencies,
+    // zero Math.random), silent when muted.
+    echoRead: function () {
+      if (!tryInit()) return;
+      playTone(2000, 0.06, 'sine', 0.22, 3200);
+      playTone(2667, 0.08, 'sine', 0.18, 2667);
+      playTone(3200, 0.05, 'triangle', 0.12, 3200);
     }
   };
 

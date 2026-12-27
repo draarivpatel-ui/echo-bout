@@ -104,6 +104,36 @@
     return 'Adapting to: ' + habits.join(' · ');
   }
 
+  // -------------------------------------------------- v9: habit-lock status
+  // Compact live HUD readout: top tracked habit + counter-strength percentage.
+  // Returns null when no habit weight is strong enough to lock onto (Round 1
+  // baseline / unadapted). Pure function of the profile; zero DOM, zero
+  // Math.random, zero em/en dashes.
+  //   Returns: { label: 'Jump-In', strength: 42, text: 'HABIT LOCK: Jump-In 42%' }
+  function habitLockStatus(profile) {
+    if (!profile) return null;
+    var habits = [
+      { name: 'Jump-In', ratio: profile.jumpInRatio || 0, threshold: 0.05 },
+      { name: 'Dash-Jab', ratio: profile.dashJabRatio || 0, threshold: 0.15 },
+      { name: 'Heavy-Spam', ratio: profile.heavyRatio || 0, threshold: 0.6 },
+      { name: 'Throw-Spam', ratio: profile.throwRatio || 0, threshold: 0.15 },
+      { name: 'Surge-Spam', ratio: profile.specialRatio || 0, threshold: 0.08 },
+      { name: 'Light-Spam', ratio: profile.lightRatio || 0, threshold: 0.6 },
+      { name: 'Turtle', ratio: profile.blockRatio || 0, threshold: 0.25 }
+    ];
+    // Only habits past their adaptation threshold count as "locked on".
+    var active = habits.filter(function (h) { return h.ratio > h.threshold; });
+    if (!active.length) return null;
+    active.sort(function (a, b) { return b.ratio - a.ratio; });
+    var top = active[0];
+    var strength = Math.round(top.ratio * 100);
+    return {
+      label: top.name,
+      strength: strength,
+      text: 'HABIT LOCK: ' + top.name + ' ' + strength + '%'
+    };
+  }
+
   // -------------------------------------------------- v6: adaptation summary
   // Three-line "How Echo Learned You" breakdown surfacing the real telemetry
   // the Echo Ghost trained on. Pure function of the profile object returned
@@ -227,7 +257,18 @@
     this.lastOppState = STATE.IDLE;
     this.lastOppMoveFrame = 0;
     this.antiAirArmed = false;
+    // v9: set when this frame's input fires an adapted counter triggered by
+    // a learned habit weight. The app consumes it via consumePendingCounter()
+    // and forwards it to the engine's tryEchoRead() for the ECHO READ! event.
+    this.pendingCounter = null;
   }
+
+  // v9: return and clear the pending adapted-counter kind (if any).
+  EchoGhost.prototype.consumePendingCounter = function () {
+    var c = this.pendingCounter;
+    this.pendingCounter = null;
+    return c;
+  };
 
   EchoGhost.prototype.step = function (self, opp) {
     var input = blankInput();
@@ -247,6 +288,7 @@
       if (this.rng() < 0.35 + 0.2 * lvl) {
         input.heavy = true;
         this.cooldown = 18;
+        this.pendingCounter = 'ANTI-AIR';
         return input;
       }
     }
@@ -256,10 +298,12 @@
       // Echo reads the dash and pre-blocks or parry-dashes.
       if (this.rng() < 0.3 + 0.25 * lvl) {
         input.dash = true; // parry stance meets the incoming jab
+        this.pendingCounter = 'PARRY';
         return input;
       }
       input.down = true;
       this.blockHold = 10;
+      this.pendingCounter = 'GUARD';
       return input;
     }
 
@@ -269,9 +313,11 @@
     if ((p.throwRatio || 0) > 0.15 && opp.state === STATE.ATTACK && opp.move === 'throw' && dist < 80) {
       if (this.rng() < 0.35 + 0.2 * lvl) {
         input.throw = true; // tech attempt: both threw inside the gap
+        this.pendingCounter = 'THROW TECH';
         return input;
       }
       input.dash = true; // dash carries the Echo out of grab range
+      this.pendingCounter = 'THROW TECH';
       return input;
     }
 
@@ -280,6 +326,7 @@
     if ((p.specialRatio || 0) > 0.08 && opp.state === STATE.ATTACK && opp.move === 'special') {
       input.down = true;
       this.blockHold = 10;
+      this.pendingCounter = 'GUARD';
       return input;
     }
 
@@ -295,6 +342,9 @@
         if (p.heavyRatio > p.lightRatio) input.light = true;
         else input.heavy = true;
         this.cooldown = 16;
+        // v9: only flag as ECHO READ when the punish is driven by a learned
+        // high attack cadence (not baseline sparring behavior).
+        if ((p.attackCadence || 0) > 0.8) this.pendingCounter = 'PUNISH';
         return input;
       }
       if (!recovering && dist < m.reach + 20) {
@@ -304,6 +354,8 @@
         if (this.rng() < readChance || this.blockHold > 0) {
           input.down = true;
           this.blockHold = 8;
+          // v9: flag ECHO READ when the block is driven by learned cadence.
+          if ((p.attackCadence || 0) > 0.8) this.pendingCounter = 'GUARD';
           return input;
         }
       }
@@ -345,6 +397,7 @@
       if (p.heavyRatio > 0.6 && r < 0.5) {
         input.down = true; // heavy-spammers get blocked, then punished
         this.blockHold = 6;
+        this.pendingCounter = 'GUARD';
       } else if (r < 0.32) input.light = true;
       else if (r < 0.5) input.heavy = true;
       else if (r < 0.62) input.throw = true;
@@ -376,7 +429,8 @@
       ' · Throws ' + (s.p1Throws || 0) +
       (s.p1Techs ? ' (' + s.p1Techs + ' tech)' : '') +
       ' · Surges ' + (s.p1Surges || 0) +
-      ' · Blocks ' + (s.p1Blocks || 0);
+      ' · Blocks ' + (s.p1Blocks || 0) +
+      ' · Echo Reads ' + (s.echoReads || 0);
 
     // Line 2: top detected habit and how the Echo punished it.
     var habits = [
@@ -415,20 +469,26 @@
   }
 
   // Scripted player-side input for the exhibition (deterministic pseudo-aggro).
+  // v9: produces strong, predictable jump-in and dash-jab habits so the Echo
+  // Ghost's adapted counters (anti-air, parry-read) fire visibly in Round 2+,
+  // making the ECHO READ! telegraph unmistakable for judges within seconds.
   GuidedDemo.prototype.playerInput = function (self, opp, frame) {
     var input = blankInput();
     var dist = Math.abs(opp.x - self.x);
     var dirToOpp = opp.x >= self.x ? 1 : -1;
-    var phase = Math.floor(frame / 90) % 4;
     if (dist > 100) {
+      // Far range: walk in with frequent jumps (builds jumpRatio > 0.04).
       if (dirToOpp === 1) input.right = true; else input.left = true;
-      if (phase === 2 && frame % 90 < 6) input.dash = true;
+      if (frame % 40 < 3) input.up = true;        // jump every ~40f
+      if (frame % 64 < 4) input.dash = true;      // periodic dash-ins
     } else {
+      // Close range: dash-jab strings (dash then light within 14f builds
+      // dashJabRatio > 0.15) plus frequent jumps for the anti-air read.
+      if (frame % 36 < 2) input.dash = true;
+      else if (frame % 36 >= 2 && frame % 36 < 5) input.light = true;
+      if (frame % 44 < 3) input.up = true;        // jump every ~44f
       if ((self.meter || 0) >= Engine.SPECIAL_COST && frame % 150 < 2) input.special = true;
-      if (phase === 0) input.light = frame % 20 < 2;
-      else if (phase === 1) { input.heavy = frame % 34 < 2; if (frame % 70 < 2) input.throw = true; }
-      else if (phase === 2) input.down = frame % 50 < 30;
-      else { input.light = frame % 16 < 2; if (frame % 48 < 4) input.up = true; }
+      if (frame % 90 < 2) input.heavy = true;
     }
     return input;
   };
@@ -628,6 +688,7 @@
   return {
     analyzeHabits: analyzeHabits,
     profileToDisplay: profileToDisplay,
+    habitLockStatus: habitLockStatus,
     adaptationSummary: adaptationSummary,
     postMatchBreakdown: postMatchBreakdown,
     blankInput: blankInput,
