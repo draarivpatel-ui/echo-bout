@@ -1,12 +1,14 @@
 'use strict';
 /* v10 tests: Post-Match Adaptation Breakdown & "Break the Mirror"
- * Counter-Habit Drill, 3-jam metadata parity, and SW echo-bout-v12.
+ * Counter-Habit Drill, 3-jam metadata parity, and SW echo-bout-v13.
  * Covers: adaptationBreakdown purity (top exploited move, ECHO READ!
  * count, adaptation shift across rounds, drill CTA), counterHabitDrill
  * presets for all 7 tracked habits, drill end-to-end vs EchoGhost,
  * jam name parity across index.html / package.json / app.js / README,
- * zero eyebrow above the title, SW v12 lifecycle preservation, app
- * wiring (zero innerHTML), card CSS contrast and touch targets.
+ * zero eyebrow above the title, SW v13 lifecycle preservation, app
+ * wiring (zero innerHTML), card CSS contrast and touch targets, and the
+ * v10.1 Echo Card vs match-end overlay overlap regression (CSS stacking
+ * + JS hide-on-overlay).
  * Run with: node --test tests/ */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -284,10 +286,11 @@ test('v10: zero eyebrow or subtext above the title (h1 is first in the menu)', (
     'menu section opens directly with the h1 title');
 });
 
-// ============================================ v10: SW echo-bout-v12
-test('v10: sw.js cache is echo-bout-v12 and v11 is gone', () => {
+// ============================================ v10: SW echo-bout-v13
+test('v10: sw.js cache is echo-bout-v13 and v12 is gone', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v12'") !== -1, 'cache is echo-bout-v12');
+  assert.ok(sw.indexOf("'echo-bout-v13'") !== -1, 'cache is echo-bout-v13');
+  assert.ok(sw.indexOf("'echo-bout-v12'") === -1, 'v12 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v11'") === -1, 'v11 cache name removed');
 });
 
@@ -449,4 +452,91 @@ test('v10: adaptation card CSS introduces no animation (reduced-motion safe)', (
   const m = css.match(/#adaptation-card\s*\{([^}]*)\}/);
   assert.ok(m, 'adaptation card rule found');
   assert.ok(!/animation|transition/.test(m[1]), 'no animation/transition on the card');
+});
+
+// ===================== v10.1: Echo Card vs match-end overlay overlap regression
+// Bug caught on the live match-end screen: with "Echo Card: ON", the floating
+// HOW ECHO LEARNED YOU card (z-index 20) painted above the match-end overlay
+// (.screen had no z-index) and obscured the Adaptation Breakdown card's first
+// line ("Top exploited move: ..."). Fixed on two layers: CSS stacking
+// (.screen z-index 30 > #echo-card 20) and JS hide-on-overlay
+// (syncEchoCardDom keeps the card hidden while #overlay / #menu is open).
+function zIndexOf(ruleBody) {
+  const m = ruleBody && ruleBody.match(/z-index:\s*(\d+)/);
+  return m ? Number(m[1]) : null;
+}
+
+test('v10.1: .screen overlays stack above #echo-card and #touch-controls (CSS z-index)', () => {
+  const css = read('styles.css');
+  const screen = css.match(/^\.screen\s*\{([^}]*)\}/m);
+  const echoCard = css.match(/^#echo-card\s*\{([^}]*)\}/m);
+  const touch = css.match(/^#touch-controls\s*\{([^}]*)\}/m);
+  assert.ok(screen, '.screen rule found');
+  assert.ok(echoCard, '#echo-card rule found');
+  assert.ok(touch, '#touch-controls rule found');
+  const zScreen = zIndexOf(screen[1]);
+  const zEcho = zIndexOf(echoCard[1]);
+  const zTouch = zIndexOf(touch[1]);
+  assert.ok(zScreen !== null, '.screen declares a numeric z-index');
+  assert.ok(zEcho !== null, '#echo-card declares a numeric z-index');
+  assert.ok(zScreen > zEcho,
+    '.screen z-index ' + zScreen + ' must exceed #echo-card z-index ' + zEcho +
+    ' so the match-end overlay always sits above the floating Echo Card');
+  assert.ok(zTouch === null || zScreen > zTouch,
+    '.screen also stacks above #touch-controls (z-index ' + zTouch + ')');
+});
+
+test('v10.1: app.js isScreenOverlayOpen covers the main menu and the match-end overlay', () => {
+  const app = read('src/app.js');
+  const m = app.match(/App\.prototype\.isScreenOverlayOpen\s*=\s*function\s*\(\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'isScreenOverlayOpen body found');
+  assert.ok(m[1].indexOf("'menu'") !== -1, 'checks the main menu (#menu)');
+  assert.ok(m[1].indexOf("'overlay'") !== -1, 'checks the match-end / gauntlet overlay (#overlay)');
+  assert.ok(/classList\.contains\('hidden'\)/.test(m[1]), 'detects open overlays via the hidden class');
+});
+
+test('v10.1: syncEchoCardDom hides the card while any screen overlay is open', () => {
+  const app = read('src/app.js');
+  const m = app.match(/App\.prototype\.syncEchoCardDom\s*=\s*function\s*\(\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'syncEchoCardDom body found');
+  assert.ok(/isScreenOverlayOpen\(\)/.test(m[1]), 'consults overlay state before showing the card');
+  assert.ok(/echoCardVisible/.test(m[1]) && /echoCardLines/.test(m[1]),
+    'still requires the HUD toggle and summary lines (normal in-fight visibility preserved)');
+  assert.ok(/classList\.toggle\('hidden'/.test(m[1]), 'writes the hidden class on #echo-card');
+});
+
+test('v10.1: setEchoCardVisible routes DOM visibility through syncEchoCardDom', () => {
+  const app = read('src/app.js');
+  const m = app.match(/App\.prototype\.setEchoCardVisible\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'setEchoCardVisible body found');
+  assert.ok(/syncEchoCardDom\(\)/.test(m[1]), 'delegates DOM visibility to syncEchoCardDom');
+});
+
+test('v10.1: onMatchEnd never force-shows the Echo Card and syncs it hidden after the overlay opens', () => {
+  const app = read('src/app.js');
+  const m = app.match(/App\.prototype\.onMatchEnd\s*=\s*function\s*\(\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'onMatchEnd body found');
+  assert.ok(!/setEchoCardVisible\(true\)/.test(m[1]),
+    'onMatchEnd no longer force-shows the floating Echo Card (the v10 overlap bug)');
+  const overlayIdx = m[1].indexOf("classList.remove('hidden')");
+  const syncIdx = m[1].indexOf('syncEchoCardDom()');
+  assert.ok(overlayIdx !== -1, 'onMatchEnd opens the match-end overlay');
+  assert.ok(syncIdx > overlayIdx,
+    'syncEchoCardDom runs after the overlay opens so the card is hidden behind it');
+});
+
+test('v10.1: onGauntletEnd syncs the Echo Card hidden with the summary overlay open', () => {
+  const app = read('src/app.js');
+  const m = app.match(/App\.prototype\.onGauntletEnd\s*=\s*function\s*\(\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'onGauntletEnd body found');
+  assert.ok(/syncEchoCardDom\(\)/.test(m[1]),
+    'gauntlet summary overlay keeps the floating Echo Card hidden');
+});
+
+test('v10.1: onRoundEnd still auto-shows the Echo Card during active play (visibility preserved)', () => {
+  const app = read('src/app.js');
+  const m = app.match(/App\.prototype\.onRoundEnd\s*=\s*function\s*\(\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'onRoundEnd body found');
+  assert.ok(/setEchoCardVisible\(true\)/.test(m[1]),
+    'round-end auto-show preserved so the card still appears during active fighting');
 });

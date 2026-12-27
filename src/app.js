@@ -679,6 +679,9 @@
     }
     this.updateGauntletSummaryCard();
     this.updateGauntletPips();
+    // v10.1: gauntlet summary overlay is open; keep the floating Echo Card
+    // hidden so it cannot overlap the summary card.
+    this.syncEchoCardDom();
   };
 
   App.prototype.updateGauntletSummaryCard = function () {
@@ -1172,10 +1175,34 @@
     if (done) done();
   };
 
+  // v10.1: true while a full-screen overlay that the floating Echo Card must
+  // never obscure is open: the main menu (#menu) or the match-end / gauntlet
+  // summary overlay (#overlay). Active fighting and training keep both
+  // closed, so the card keeps its normal visibility there.
+  App.prototype.isScreenOverlayOpen = function () {
+    var ids = ['menu', 'overlay'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el && !el.classList.contains('hidden')) return true;
+    }
+    return false;
+  };
+
+  // v10.1: single writer for the echo card's DOM visibility. The card shows
+  // only when the HUD toggle is ON, summary lines exist, and no full-screen
+  // overlay is open, so it can never obscure the match-end Post-Match
+  // Adaptation Breakdown card. styles.css backs this up: .screen overlays
+  // stack above #echo-card (z-index 30 vs 20).
+  App.prototype.syncEchoCardDom = function () {
+    var card = document.getElementById('echo-card');
+    if (!card) return;
+    var show = this.echoCardVisible && !!this.echoCardLines && !this.isScreenOverlayOpen();
+    card.classList.toggle('hidden', !show);
+  };
+
   App.prototype.setEchoCardVisible = function (visible) {
     this.echoCardVisible = !!visible;
-    var card = document.getElementById('echo-card');
-    if (card) card.classList.toggle('hidden', !this.echoCardVisible || !this.echoCardLines);
+    this.syncEchoCardDom();
     var btn = document.getElementById('btn-echo-card');
     if (btn) {
       btn.textContent = 'Echo Card: ' + (this.echoCardVisible ? 'ON' : 'OFF');
@@ -1243,8 +1270,9 @@
 
   App.prototype.onMatchEnd = function () {
     this.appState = 'matchEnd';
-    // v6: keep the adaptation card visible on the match-end screen.
-    if (this.echoCardLines) this.setEchoCardVisible(true);
+    // v10.1: the floating Echo Card stays hidden while the match-end overlay
+    // is open (syncEchoCardDom runs after the overlay opens below) so it can
+    // never obscure the Post-Match Adaptation Breakdown card's first line.
     // v7: populate the Post-Match Habit & Counter Breakdown card.
     this.updatePostMatchCard();
     // v10: populate the Post-Match Adaptation Breakdown card + counter-habit
@@ -1272,6 +1300,9 @@
       if (this.ui.overlaySub) this.ui.overlaySub.textContent =
         (this.echoDisplay ? this.echoDisplay + ': ' : '') + 'Final: ' + this.match.wins[1] + ' - ' + this.match.wins[2];
     }
+    // v10.1: overlay is open now; force the floating Echo Card hidden so it
+    // cannot overlap the Adaptation Breakdown card.
+    this.syncEchoCardDom();
   };
 
   // ------------------------------------------------------------- training

@@ -98,9 +98,15 @@ html, body {
   touch-action: none;
 }
 
+/* Full-screen overlays (main menu, match-end / gauntlet summary, pause).
+ * z-index 30 keeps every overlay cleanly above the floating #echo-card
+ * (z-index 20) and #touch-controls (z-index 10), so the Echo Card can never
+ * obscure overlay content such as the Post-Match Adaptation Breakdown card
+ * (v10.1 overlap fix; app.js also hides the card while an overlay is open). */
 .screen {
   position: absolute;
   inset: 0;
+  z-index: 30;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -312,7 +318,9 @@ button.big:hover, button.big:focus-visible {
 /* --------------------------------------------- v6: How Echo Learned You card
  * Dark translucent panel matching the canvas HUD backing so text keeps
  * >= 7:1 contrast on every arena. Positioned top-center below the HUD strip,
- * pointer-events none so it never blocks gameplay input. */
+ * pointer-events none so it never blocks gameplay input. z-index 20 stays
+ * below the .screen overlays (z-index 30, v10.1) so the card never paints
+ * above the match-end / menu overlays. */
 #echo-card {
   position: absolute;
   top: 12px;

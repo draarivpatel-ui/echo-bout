@@ -20,8 +20,14 @@ This is an AI-assisted entry. All game code in this repo is original and written
 - **Every round you finish**, your next opponent becomes a **Reactive Echo Ghost** trained deterministically from *your own previous round's input distribution*: attack cadence, spacing habits, jump/block ratios, dash-jab sequences, jump-ins, favorite strike ranges, throw habits, and Echo Surge habits.
 - The Echo **actively punishes repeated habits**: jump a lot and it anti-airs you; dash-jab on repeat and it reads the dash with parries and blocks; spam heavies and it crouch-blocks and whiff-punishes; spam throws and it techs or dashes out of grab range; spam Echo Surge and it crouch-blocks the low strike.
 - The HUD shows the Echo's learned counter-profile, e.g. `Adapting to: Dash-Jab 42% · Jump-In 28%`.
-- The **How Echo Learned You** card (v6) surfaces the full adaptation telemetry in 3 lines after every round and match: your exact move mix, your top habit with the Echo's hard counter, and the precise counter-weights shifted for the next round. Toggle it any time from the HUD.
+- The **How Echo Learned You** card (v6) surfaces the full adaptation telemetry in 3 lines after every round: your exact move mix, your top habit with the Echo's hard counter, and the precise counter-weights shifted for the next round. Toggle it any time from the HUD. Since v10.1 it stays hidden while the match-end overlay is open, where the Post-Match Adaptation Breakdown card takes over.
 - The title screen runs a **live AI-vs-AI attract-mode skirmish** behind the menu, so the game is alive in the first second. It is silent until your first input and pauses cleanly when you start a match.
+
+## v10.1 Highlights
+
+- **Echo Card overlap fix (caught on the live match-end screen)**: with `Echo Card: ON`, the floating "How Echo Learned You" card painted above the Match Complete overlay and obscured the first line ("Top exploited move: ...") of the Post-Match Adaptation Breakdown card. Fixed on two layers: every `.screen` overlay now stacks cleanly above the floating card in CSS (`z-index: 30` vs the card's `20`), and `src/app.js` routes the card's DOM visibility through `syncEchoCardDom`, which keeps the card hidden whenever the main menu or the match-end / gauntlet summary overlay is open. Normal visibility during active fighting and training is unchanged (the card still auto-shows at round end and stays HUD-toggleable).
+- **Regression tests**: `tests/v10.test.js` gained 7 v10.1 tests pinning the CSS z-index stacking order and the JS hide-on-overlay logic, including that `onMatchEnd` no longer force-shows the floating card and that round-end auto-show is preserved.
+- **SW cache bumped to `echo-bout-v13`** (supersedes `echo-bout-v12`; skipWaiting, clients.claim, scoped `echo-bout-` cleanup, synchronous `waitUntil`, and relative iframe-safe paths all preserved).
 
 ## v10 Highlights
 
@@ -29,14 +35,14 @@ This is an AI-assisted entry. All game code in this repo is original and written
 - **One-click "Train Counter-Habit" button (Break the Mirror drill)**: launches Training Lab pre-configured against the *exact exploited pattern* (an Echo Ghost carrying your own top-habit profile at the deterministic drill seed), so a judge immediately feels the loop between fighting the adaptive mirror and breaking their own habit. The drill banner shows the habit and a concrete counter-habit goal (e.g. vary dash timing so the parry read whiffs). Restarting inside the drill relaunches the same preset; the button only appears when a habit was genuinely exploited.
 - **3-jam metadata parity**: `index.html` (meta description + AI disclosure), `package.json`, the `src/app.js` share text, and this README all cleanly name **Forbidden Finds Jam 1: Fighting Games**, the **itch.io 2026 Annual Jam**, and **AI Browser Game Jam 6**, with the AI-assistance disclosure present on every surface.
 - **Automated docs parity gate**: `tests/hygiene.test.js` now verifies the README per-file test counts and total against the actual test files on every `npm test`, so the docs can never drift again.
-- **SW cache bumped to `echo-bout-v12`** (skipWaiting, clients.claim, scoped `echo-bout-` cleanup, synchronous `waitUntil`, and relative iframe-safe paths all preserved).
+- **SW cache bumped to `echo-bout-v12`** (skipWaiting, clients.claim, scoped `echo-bout-` cleanup, synchronous `waitUntil`, and relative iframe-safe paths all preserved; superseded by `echo-bout-v13` in v10.1).
 
 ## v9 Highlights
 
 - **Live `ECHO READ!` counter-telegraph**: when the Echo Ghost executes an adapted counter triggered by a learned habit weight (anti-airing a Jump-In habit, parrying a repeated Dash-Jab, crouch-blocking a Heavy spammer, teching a Throw spammer), a deterministic `echoRead` event fires in the engine snapshot. A crisp cyan pulse ring expands around the Echo Ghost and an unmistakable `ECHO READ: <COUNTER>` callout appears on a dark translucent strip (>= 7:1 contrast). A short, distinct procedural Web Audio chime (ascending sine ping) plays. Fully suppressed under `prefers-reduced-motion: reduce` (static ring, no rise). A deterministic 45-frame cooldown prevents consecutive-frame spam.
 - **Live Habit-Lock indicator**: a compact `HABIT LOCK: <habit> <strength>%` readout on the canvas HUD shows the top tracked habit and live counter-strength percentage whenever the Echo Ghost has active learned counter-weights, so judges see adaptation in real time.
 - **`Echo Reads` in post-match breakdown and share summary**: the real measured `echoReads` count surfaces in the Post-Match Habit & Counter Breakdown card and the 1-click Copy Share Summary text (pure `textContent`, zero `innerHTML`).
-- **SW cache bumped to `echo-bout-v11`** (superseded by `echo-bout-v12` in v10).
+- **SW cache bumped to `echo-bout-v11`** (superseded by `echo-bout-v12` in v10, then `echo-bout-v13` in v10.1).
 
 ## v8 Highlights
 
@@ -117,7 +123,7 @@ hold back = standing guard, hold down = crouch-block.
 - Deterministic combo damage scaling with on-canvas combo counters and event callouts
 - Crisp deterministic hit-stop impact freeze frames (2f light / 4f heavy / 4f parry / 5f surge / 7f throw / 3f block / 0f whiff) for weighty combat
 - Directional micro-screen-shake impulse driven by the engine snapshot: the camera pushes along the strike vector, damped over frames, fully suppressed under `prefers-reduced-motion: reduce`
-- **How Echo Learned You** adaptation card: a 3-line breakdown after every round and match (toggleable from the HUD) showing your exact observed move mix (Light/Heavy/Throw/Surge/Jump percentages), your top habit and the Echo's hard counter, and the precise counter-weights the Echo Ghost will apply next round
+- **How Echo Learned You** adaptation card: a 3-line breakdown after every round (toggleable from the HUD; hidden while the match-end overlay is open since v10.1) showing your exact observed move mix (Light/Heavy/Throw/Surge/Jump percentages), your top habit and the Echo's hard counter, and the precise counter-weights the Echo Ghost will apply next round
 - **Dramatic deterministic KO slow-motion finish** (v7): every round-winning KO blow triggers an 18-frame (0.3s) slow-motion sequence at 1/3 physics speed with a subtle canvas impact flash and expanding ring. Zero `Math.random()`, bypassed under `prefers-reduced-motion`, cleanly reset each round
 - **Post-Match Habit & Counter Breakdown** (v7): a scannable 3-line card on the Match Complete overlay with exact measured stats (strikes, parries, throws/techs, surges, blocks), top detected habit + Echo counter, and match result. Includes a 1-click Copy Match Seed / Share Summary button (pure `textContent`, WCAG AA `.copied` state)
 - **Post-Match Adaptation Breakdown + Train Counter-Habit drill** (v10): a 4-line card showing the top exploited move, the `ECHO READ!` count, and the adaptation shift across rounds, plus a one-click button that launches Training Lab against an Echo Ghost pre-loaded with the exact exploited pattern (Break the Mirror drill)
@@ -139,7 +145,7 @@ hold back = standing guard, hold down = crouch-block.
 - HUD buttons and all 9 touch controls >= 44x44px on mobile with >= 3.5:1 border contrast and visible focus outlines
 - HTML5 Gamepad API support (including LB throw / RB surge)
 - Multi-touch virtual controls on mobile (D-pad + 5-button action pad)
-- PWA: offline-capable via service worker (`echo-bout-v12` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
+- PWA: offline-capable via service worker (`echo-bout-v13` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
 - Zero external URLs, zero CDN dependencies, zero npm dependencies
 
 ## Run It
@@ -158,7 +164,7 @@ npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge,
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v6.test.js` 36, `tests/v10.test.js` 39, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 14 (478 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v6.test.js` 36, `tests/v10.test.js` 46, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 14 (485 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run
@@ -175,7 +181,7 @@ src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free), throw/
 src/audio.js          procedural Web Audio SFX (seeded mulberry32 noise, lazy init)
 src/renderer.js       canvas renderer: 3 arenas, layered fighters, HUD + Echo Meter, callouts, FX
 src/app.js            input (keyboard/gamepad/touch/1-button), modes, attract mode, loop, replay, pause
-sw.js                 offline cache echo-bout-v12 (http/https only, navigation-only fallback)
+sw.js                 offline cache echo-bout-v13 (http/https only, navigation-only fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages
