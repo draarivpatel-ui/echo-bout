@@ -4,6 +4,8 @@
 
 Built for **Forbidden Finds Jam 1: Fighting Games** (itch.io).
 
+Also entered in the **itch.io 2026 Annual Jam** and **AI Browser Game Jam 6**.
+
 Live at: https://aariv.xyz/echo-bout/
 
 Repo: https://github.com/draarivpatel-ui/echo-bout
@@ -147,7 +149,7 @@ npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge,
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v8.test.js` 73, `tests/v7.test.js` 56, `tests/v6.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13, `tests/v9.test.js` (new).
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v6.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13, `tests/v9.test.js` 36 (438 total).
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run
