@@ -2,7 +2,7 @@
 /* v8 tests: 3-Stage Arcade Gauntlet mode. Covers RushdownStriker and
  * IronCounter AI behavior, cross-stage habit carryover to the stage 3 Echo
  * boss, deterministic S/A/B/C grading, gauntlet summary lines, stage tell
- * lines, arena mapping, SW echo-bout-v11, and static HTML/CSS/app wire-up.
+ * lines, arena mapping, SW echo-bout-v12, and static HTML/CSS/app wire-up.
  * Run with: node --test tests/ */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -333,10 +333,11 @@ test('v8: EchoGhost with carried-over habits punishes dash-jab players', () => {
   assert.ok(responded, 'Echo responds to dash with parry or block');
 });
 
-// ============================================ v8: SW cache v10
-test('v8: sw.js cache name is echo-bout-v11', () => {
+// ============================================ v8: SW cache version
+test('v8: sw.js cache name is echo-bout-v12', () => {
   const sw = read('sw.js');
-  assert.ok(sw.includes("'echo-bout-v11'"), 'SW cache is echo-bout-v11');
+  assert.ok(sw.includes("'echo-bout-v12'"), 'SW cache is echo-bout-v12');
+  assert.ok(!sw.includes("'echo-bout-v11'"), 'SW no longer references v11');
   assert.ok(!sw.includes("'echo-bout-v9'"), 'SW no longer references v9');
 });
 

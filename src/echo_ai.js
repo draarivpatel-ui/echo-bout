@@ -459,7 +459,111 @@
     return [line1, line2, line3];
   }
 
-  // ------------------------------------------------------- guided demo director
+  // --------------------------------------- v10: adaptation breakdown + drill
+// Post-Match Adaptation Breakdown & "Break the Mirror" Counter-Habit Drill.
+// Pure deterministic functions of (stats, profile, roundProfiles, wins,
+// matchWinner); zero DOM, zero Math.random, zero em/en dashes.
+//
+// HABIT_COUNTERS is the single source of truth for the v10 breakdown: each
+// tracked habit maps to the Echo counter that exploited it, the adaptation
+// threshold past which the Echo actually locks on (mirrors habitLockStatus),
+// and the counter-habit drill goal the Training Lab preset uses to break it.
+var HABIT_COUNTERS = [
+  { name: 'Dash-Jab', key: 'dashJabRatio', threshold: 0.15, counter: 'Echo parry-read the dashes',
+    drill: 'Vary dash timing; mix in throws and delayed lights so the parry read whiffs' },
+  { name: 'Jump-In', key: 'jumpInRatio', threshold: 0.05, counter: 'Echo anti-aired with Heavy',
+    drill: 'Stop predictable jump-ins; bait the anti-air with empty jumps and dash under it' },
+  { name: 'Light-Spam', key: 'lightRatio', threshold: 0.6, counter: 'Echo blocked then whiff-punished',
+    drill: 'Break light strings with pauses, throws, and heavy mix-ups' },
+  { name: 'Heavy-Spam', key: 'heavyRatio', threshold: 0.6, counter: 'Echo crouch-blocked the low',
+    drill: 'Mix heavies with lights and throws; bait the crouch-block punish' },
+  { name: 'Throw-Spam', key: 'throwRatio', threshold: 0.15, counter: 'Echo teched or dashed out',
+    drill: 'Delay throws and mix in strikes; punch the tech attempt' },
+  { name: 'Surge-Spam', key: 'specialRatio', threshold: 0.08, counter: 'Echo crouch-blocked the Surge',
+    drill: 'Save Surge for punishes; mix in low lights between surges' },
+  { name: 'Turtle', key: 'blockRatio', threshold: 0.25, counter: 'Echo pressured with mix-ups',
+    drill: 'Break the turtle shell with throw mix-ups; counter-press after blocks' }
+];
+
+// Top habit the Echo actually locked on (ratio past its adaptation
+// threshold), highest ratio first; null when nothing was exploited. Pure
+// function of the profile.
+function topHabitInfo(profile) {
+  if (!profile) return null;
+  var best = null;
+  for (var i = 0; i < HABIT_COUNTERS.length; i++) {
+    var h = HABIT_COUNTERS[i];
+    var ratio = profile[h.key] || 0;
+    if (ratio > h.threshold && (!best || ratio > best.ratio)) {
+      best = { name: h.name, ratio: ratio, counter: h.counter, drill: h.drill };
+    }
+  }
+  return best;
+}
+
+// One-click "Train Counter-Habit" preset: launches Training Lab against an
+// Echo Ghost pre-loaded with the exact exploited pattern so the player
+// practices breaking their own habit. Returns null when no habit was
+// exploited (nothing to drill).
+function counterHabitDrill(profile, seed) {
+  var top = topHabitInfo(profile);
+  if (!top) return null;
+  return {
+    habit: top.name,
+    ratioPct: Math.round(top.ratio * 100),
+    counter: top.counter,
+    goal: top.drill,
+    title: 'BREAK THE MIRROR: ' + top.name,
+    level: 2,
+    seed: seed != null ? seed : 5150,
+    profile: profile
+  };
+}
+
+// Crisp 4-line visual move-adaptation summary for the Match Complete overlay:
+//   line 1: the player's top exploited move + the Echo counter that punished it
+//   line 2: how many times the Echo AI triggered ECHO READ! this match
+//   line 3: the adaptation shift across rounds (top habit per recorded round)
+//   line 4: the counter-habit drill call-to-action (or baseline note)
+// Returns { lines: [l1, l2, l3, l4], drill: <counterHabitDrill preset|null> }.
+function adaptationBreakdown(stats, profile, roundProfiles, wins, matchWinner) {
+  var s = stats || {};
+  var top = topHabitInfo(profile);
+
+  var line1 = top
+    ? 'Top exploited move: ' + top.name + ' ' + Math.round(top.ratio * 100) + '% -> ' + top.counter
+    : 'Top exploited move: none detected -> Echo stayed on sparring baseline';
+
+  var line2 = 'ECHO READ! triggered ' + (s.echoReads || 0) + ' time' +
+    ((s.echoReads || 0) === 1 ? '' : 's') + ' this match';
+
+  // Adaptation shift across rounds: top habit of each recorded round profile.
+  var rounds = roundProfiles || [];
+  var shiftParts = [];
+  for (var i = 0; i < rounds.length; i++) {
+    var rt = topHabitInfo(rounds[i]);
+    shiftParts.push('R' + (i + 1) + ' ' +
+      (rt ? rt.name + ' ' + Math.round(rt.ratio * 100) + '%' : 'baseline'));
+  }
+  var line3;
+  if (shiftParts.length === 0) {
+    line3 = 'Adaptation shift: no rounds recorded';
+  } else if (shiftParts.length === 1) {
+    line3 = 'Adaptation shift: ' + shiftParts[0] + ' (single round, Echo adapted next)';
+  } else {
+    line3 = 'Adaptation shift: ' + shiftParts.join(' -> ');
+  }
+
+  var drill = counterHabitDrill(profile);
+  var line4 = drill
+    ? 'Counter-habit drill ready: Train Counter-Habit launches Training Lab vs your ' +
+      drill.habit + ' pattern (' + drill.ratioPct + '%)'
+    : 'Counter-habit drill: no strong habit exploited, sparring baseline preserved';
+
+  return { lines: [line1, line2, line3, line4], drill: drill };
+}
+
+// ------------------------------------------------------- guided demo director
   // Deterministic AI-vs-Echo exhibition: drives BOTH sides from scripts so a
   // judge can click once and watch a reproducible bout.
   function GuidedDemo(seed) {
@@ -702,6 +806,10 @@
     gauntletTell: gauntletTell,
     gauntletArena: gauntletArena,
     GAUNTLET_TELLS: GAUNTLET_TELLS,
-    GAUNTLET_ARENAS: GAUNTLET_ARENAS
+    GAUNTLET_ARENAS: GAUNTLET_ARENAS,
+    HABIT_COUNTERS: HABIT_COUNTERS,
+    topHabitInfo: topHabitInfo,
+    counterHabitDrill: counterHabitDrill,
+    adaptationBreakdown: adaptationBreakdown
   };
 });

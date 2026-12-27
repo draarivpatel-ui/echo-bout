@@ -226,6 +226,11 @@
     this.echoCardVisible = false; // v6: HUD toggle state
     this.postMatchLines = null;  // v7: post-match habit breakdown lines
     this.matchSeed = 0;          // v7: current match seed for share summary
+    // v10: post-match adaptation breakdown + counter-habit drill state
+    this.roundProfiles = [];     // v10: per-round habit profiles (adaptation shift)
+    this.adaptationLines = null; // v10: 4-line adaptation breakdown card lines
+    this.counterDrill = null;    // v10: Train Counter-Habit preset (or null)
+    this.drillActive = false;    // v10: true while a counter-habit drill runs
     // v8: Arcade Gauntlet state (3-stage ladder)
     this.gauntletStage = 0;        // 0 = not in gauntlet, 1-3 = current stage
     this.gauntletResults = [];     // per-stage results: {stage, won, roundsWon, bestCombo}
@@ -343,6 +348,10 @@
     this.postMatchLines = null;
     this.habitLockText = '';
     this.renderer.habitLockText = '';
+    this.roundProfiles = [];
+    this.adaptationLines = null;
+    this.counterDrill = null;
+    this.drillActive = false;
     this.gauntletStage = 0;
     this.gauntletResults = [];
     this.gauntletHabits = null;
@@ -351,6 +360,8 @@
     this.updateGauntletPips();
     var gcard = document.getElementById('gauntlet-summary-card');
     if (gcard) gcard.classList.add('hidden');
+    var acard = document.getElementById('adaptation-card');
+    if (acard) acard.classList.add('hidden');
     if (this.ui.menu) this.ui.menu.classList.remove('hidden');
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
     if (this.ui.overlay) this.ui.overlay.classList.add('hidden');
@@ -375,6 +386,10 @@
     this.habitLockText = '';
     this.echoCardLines = null;
     this.postMatchLines = null;
+    this.roundProfiles = [];
+    this.adaptationLines = null;
+    this.counterDrill = null;
+    this.drillActive = false;
     this.setEchoCardVisible(false);
     this.renderer.mode = 'arcade';
     this.renderer.setArena(0);
@@ -397,6 +412,10 @@
     this.echoCardLines = null;
     this.postMatchLines = null;
     this.habitLockText = '';
+    this.roundProfiles = [];
+    this.adaptationLines = null;
+    this.counterDrill = null;
+    this.drillActive = false;
     this.setEchoCardVisible(false);
     this.match = new Engine.Match({ roundsToWin: 99, seed: 2000, reducedMotion: this.renderer.reducedMotion });
     this.matchSeed = 2000;
@@ -431,6 +450,10 @@
     this.habitLockText = '';
     this.echoCardLines = null;
     this.postMatchLines = null;
+    this.roundProfiles = [];
+    this.adaptationLines = null;
+    this.counterDrill = null;
+    this.drillActive = false;
     this.setEchoCardVisible(false);
     this.renderer.mode = 'arcade';
     this.renderer.setArena(0);
@@ -462,6 +485,10 @@
     this.gauntletBestRecord = this.loadBestGauntlet();
     this.echoCardLines = null;
     this.postMatchLines = null;
+    this.roundProfiles = [];
+    this.adaptationLines = null;
+    this.counterDrill = null;
+    this.drillActive = false;
     this.setEchoCardVisible(false);
     this.hideMenu();
     this.startGauntletStage(1);
@@ -482,6 +509,10 @@
     this.habitLockText = '';
     this.echoCardLines = null;
     this.postMatchLines = null;
+    this.roundProfiles = [];
+    this.adaptationLines = null;
+    this.counterDrill = null;
+    this.drillActive = false;
     this.setEchoCardVisible(false);
     this.renderer.habitLockText = '';
 
@@ -715,6 +746,8 @@
     if (this.ui.overlay) this.ui.overlay.classList.add('hidden');
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
     if (this.ui.touchControls) this.ui.touchControls.classList.remove('hidden');
+    var acard = document.getElementById('adaptation-card');
+    if (acard) acard.classList.add('hidden');
   };
 
   // ------------------------------------------------------------- pause
@@ -758,7 +791,12 @@
   App.prototype.restart = function () {
     if (EchoAudio) EchoAudio.click();
     if (this.mode === 'arcade') this.startArcade();
-    else if (this.mode === 'training') this.startTraining();
+    else if (this.mode === 'training') {
+      // v10: restarting inside a counter-habit drill relaunches the drill
+      // preset (same exploited pattern), not the generic Training Lab.
+      if (this.drillActive && this.counterDrill) this.startCounterDrill();
+      else this.startTraining();
+    }
     else if (this.mode === 'demo') this.startDemo();
     else if (this.mode === 'gauntlet') this.startGauntlet();
   };
@@ -1010,6 +1048,66 @@
     }
   };
 
+  // v10: refresh the Post-Match Adaptation Breakdown card (top exploited
+  // move, ECHO READ! count, adaptation shift across rounds, drill CTA).
+  // Pure DOM text update using textContent only (zero innerHTML), zero
+  // em/en dashes. Shows the Train Counter-Habit button only when a drill
+  // preset exists (a strong habit was actually exploited).
+  App.prototype.updateAdaptationCard = function () {
+    var card = document.getElementById('adaptation-card');
+    if (!card) return;
+    if (!this.adaptationLines) { card.classList.add('hidden'); return; }
+    var ids = ['adaptation-line1', 'adaptation-line2', 'adaptation-line3', 'adaptation-line4'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el) el.textContent = this.adaptationLines[i] || '';
+    }
+    var btn = document.getElementById('btn-train-counter');
+    if (btn) btn.classList.toggle('hidden', !this.counterDrill);
+    card.classList.remove('hidden');
+  };
+
+  // v10: "Train Counter-Habit" one-click drill. Launches Training Lab
+  // pre-configured against the exact exploited pattern: an Echo Ghost
+  // carrying the player's own top-habit profile, so the player practices
+  // breaking the habit the mirror just punished. Deterministic seed, zero
+  // innerHTML, screen-reader announced.
+  App.prototype.startCounterDrill = function () {
+    var drill = this.counterDrill;
+    if (!drill || !drill.profile) return;
+    if (EchoAudio) EchoAudio.click();
+    this.mode = 'training';
+    this.appState = 'playing';
+    this.paused = false;
+    this.gauntletStage = 0;
+    this.updateGauntletPips();
+    this.stopAttract();
+    this.echoCardLines = null;
+    this.postMatchLines = null;
+    this.habitLockText = '';
+    this.setEchoCardVisible(false);
+    this.drillActive = true;
+    this.match = new Engine.Match({ roundsToWin: 99, seed: drill.seed, reducedMotion: this.renderer.reducedMotion });
+    this.matchSeed = drill.seed;
+    // The drill opponent is the mirror itself: an Echo Ghost pre-loaded with
+    // the exact profile that exploited the player in the finished match.
+    this.ai = new EchoAI.EchoGhost(drill.profile, { level: drill.level, seed: drill.seed });
+    this.echoProfile = drill.profile;
+    this.echoDisplay = EchoAI.profileToDisplay(drill.profile);
+    this.recorder = new Engine.RoundRecorder(1);
+    this.renderer.mode = 'training';
+    this.renderer.showBoxes = true;
+    this.renderer.setArena(1);
+    this.renderer.echoProfileText = this.echoDisplay;
+    this.updateHabitLock();
+    this.renderer.setBanner(drill.title, drill.goal, 140);
+    this.replayBuffer = [];
+    this.hideMenu();
+    this.snap = this.match.snapshot();
+    this.announce('Counter-habit drill started. ' + drill.title + '. Goal: ' + drill.goal);
+    if (EchoAudio) EchoAudio.bell();
+  };
+
   // v7: build the share summary text (pure string, zero em/en dashes).
   // Includes match result, final score, key stats, and the match seed for
   // deterministic replay verification.
@@ -1028,7 +1126,7 @@
         if (this.postMatchLines[i]) lines.push(this.postMatchLines[i]);
       }
     }
-    lines.push('Reactive Echo Ghost fighting game · Forbidden Finds Jam 1');
+    lines.push('Reactive Echo Ghost fighting game · Forbidden Finds Jam 1 · itch.io 2026 Annual Jam · AI Browser Game Jam 6');
     return lines.join('\n');
   };
 
@@ -1090,6 +1188,9 @@
     if (this.recorder && this.recorder.totalFrames > 0) {
       this.echoProfile = EchoAI.analyzeHabits(this.recorder);
       this.echoDisplay = EchoAI.profileToDisplay(this.echoProfile);
+      // v10: record this round's profile so the match-end adaptation
+      // breakdown can show the shift across rounds.
+      this.roundProfiles.push(this.echoProfile);
       this.updateEchoCard();
       this.updateHabitLock();
       // Auto-show the card on round end so judges see the adaptation.
@@ -1146,6 +1247,19 @@
     if (this.echoCardLines) this.setEchoCardVisible(true);
     // v7: populate the Post-Match Habit & Counter Breakdown card.
     this.updatePostMatchCard();
+    // v10: populate the Post-Match Adaptation Breakdown card + counter-habit
+    // drill preset from the measured stats and per-round profiles.
+    var msnap = this.match.snapshot();
+    var breakdown = EchoAI.adaptationBreakdown(
+      msnap.stats,
+      this.echoProfile,
+      this.roundProfiles,
+      msnap.wins,
+      msnap.matchWinner
+    );
+    this.adaptationLines = breakdown.lines;
+    this.counterDrill = breakdown.drill;
+    this.updateAdaptationCard();
     var w = this.match.matchWinner;
     var text = w === 1 ? 'YOU WIN' : (w === 2 ? (this.mode === 'demo' ? 'ECHO WINS' : 'ECHO GHOST WINS') : 'DRAW');
     this.renderer.setBanner(text, this.echoDisplay, 100000);
@@ -1293,6 +1407,12 @@
       // v7: post-match breakdown + share hooks
       getPostMatchLines: function () { return self.postMatchLines; },
       getMatchSeed: function () { return self.matchSeed; },
+      // v10: adaptation breakdown + counter-habit drill hooks
+      getAdaptationLines: function () { return self.adaptationLines; },
+      getCounterDrill: function () { return self.counterDrill; },
+      getRoundProfiles: function () { return self.roundProfiles.slice(); },
+      isDrillActive: function () { return self.drillActive; },
+      startCounterDrill: function () { self.startCounterDrill(); },
       // v9: ECHO READ! hooks
       getEchoReads: function () {
         return self.match ? self.match.stats.echoReads : 0;
@@ -1503,6 +1623,7 @@
       app.copyShareSummary();
       if (EchoAudio) EchoAudio.click();
     });
+    on('btn-train-counter', function () { app.startCounterDrill(); });
 
     global.addEventListener('keydown', function (e) {
       if (e.code === 'Escape') {

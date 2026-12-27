@@ -140,3 +140,36 @@ test('package.json wires npm test and npm run check', () => {
   assert.ok(pkg.scripts.check, 'check script present');
   assert.ok(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0, 'zero dependencies');
 });
+
+test('README per-file test counts match the actual test files (docs never drift)', () => {
+  const readme = read('README.md');
+  const line = readme.match(/Test breakdown:([^\n]+)/);
+  assert.ok(line, 'README has a Test breakdown line');
+  // Parse the claimed per-file counts: `tests/name.test.js` 12, ...
+  const claimed = {};
+  const claimRe = /(tests\/[a-z0-9]+\.test\.js)`?\s+(\d+)/g;
+  let cm;
+  while ((cm = claimRe.exec(line[1])) !== null) claimed[cm[1]] = Number(cm[2]);
+  // Count actual top-level tests per file (lines opening with the test call).
+  const files = fs.readdirSync(path.join(ROOT, 'tests'))
+    .filter((f) => f.endsWith('.test.js'))
+    .sort();
+  assert.ok(files.length > 0, 'test files found');
+  let totalActual = 0;
+  for (const f of files) {
+    const rel = 'tests/' + f;
+    const src = read(rel);
+    const actual = (src.match(/^test\(/gm) || []).length;
+    assert.ok(claimed[rel] != null, rel + ' has a claimed count in README');
+    assert.equal(claimed[rel], actual, rel + ': README says ' + claimed[rel] + ' but file has ' + actual);
+    totalActual += actual;
+  }
+  // Every claimed file must exist (no stale entries for deleted files).
+  for (const rel of Object.keys(claimed)) {
+    assert.ok(fs.existsSync(path.join(ROOT, rel)), 'claimed file exists: ' + rel);
+  }
+  const totalMatch = line[1].match(/\((\d+)\s+total\)/);
+  assert.ok(totalMatch, 'README states the total count');
+  assert.equal(Number(totalMatch[1]), totalActual,
+    'README total ' + totalMatch[1] + ' matches actual ' + totalActual);
+});
