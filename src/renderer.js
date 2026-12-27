@@ -148,8 +148,13 @@
     var sy = 0;
     if (this.shakeFrames > 0 && !this.reducedMotion) {
       var decay = this.shakeFrames / 8;
-      sx = Math.sin(this.time * 137.5) * this.shakeIntensity * decay;
-      sy = Math.cos(this.time * 91.7) * this.shakeIntensity * decay;
+      // v6: directional bias from the engine snapshot. shakeDir is the
+      // attacker's facing (+1 right / -1 left), so the micro-shake impulse
+      // pushes the camera along the strike vector instead of pure noise.
+      var dirX = snap && typeof snap.shakeDir === 'number' ? snap.shakeDir : 0;
+      sx = Math.sin(this.time * 137.5) * this.shakeIntensity * decay * 0.55 +
+        dirX * this.shakeIntensity * decay * 0.85;
+      sy = Math.cos(this.time * 91.7) * this.shakeIntensity * decay * 0.7;
       this.shakeFrames--;
       if (this.shakeFrames <= 0) this.shakeIntensity = 0;
     }

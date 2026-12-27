@@ -309,6 +309,46 @@ button.big:hover, button.big:focus-visible {
   #touch-actions { right: 4px; bottom: 4px; gap: 6px; }
 }
 
+/* --------------------------------------------- v6: How Echo Learned You card
+ * Dark translucent panel matching the canvas HUD backing so text keeps
+ * >= 7:1 contrast on every arena. Positioned top-center below the HUD strip,
+ * pointer-events none so it never blocks gameplay input. */
+#echo-card {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  background: rgba(12, 16, 26, 0.92);
+  border: 1px solid rgba(57, 230, 255, 0.55);
+  border-radius: 10px;
+  padding: 10px 16px;
+  max-width: min(520px, 92vw);
+  pointer-events: none;
+  text-align: center;
+}
+
+#echo-card.hidden { display: none; }
+
+#echo-card-title {
+  margin: 0 0 6px 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #39e6ff;
+}
+
+.echo-card-line {
+  margin: 2px 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #eef2ff;
+}
+
+#echo-card-line2 { color: #ffd23e; }
+#echo-card-line3 { color: #9fe8ff; }
+
 /* Touch targets: every HUD/header/overlay interactive control stays >= 44x44px
  * on coarse-pointer and narrow viewports (WCAG 2.5.5 / platform guidelines).
  * Placed last so it overrides the small-screen padding rules above. The HUD

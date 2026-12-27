@@ -34,12 +34,14 @@
   var READY_FRAME = 60;           // "READY" cue within intro (ROUND_INTRO_FRAMES - 40)
   var ROUND_TIME_FRAMES = 60 * 60; // 60 second rounds
   var MAX_HEALTH = 100;
-  var HITSTOP_LIGHT = 5;          // impact freeze frames on clean light hit
-  var HITSTOP_HEAVY = 8;          // impact freeze frames on clean heavy hit
+  var HITSTOP_LIGHT = 2;          // impact freeze frames on clean light hit (v6: crisp)
+  var HITSTOP_HEAVY = 4;          // impact freeze frames on clean heavy hit (v6: crisp)
   var HITSTOP_BLOCK = 3;          // impact freeze frames on blocked strike
   var HITSTOP_THROW = 7;          // impact freeze frames on a clean throw
   var HITSTOP_TECH = 4;           // impact freeze frames on a throw tech
-  var HITSTOP_SPECIAL = 12;       // impact freeze frames on Echo Surge connect
+  var HITSTOP_SPECIAL = 5;        // impact freeze frames on Echo Surge connect (v6: crisp)
+  var HITSTOP_PARRY = 4;          // impact freeze frames on a successful parry (v6: new)
+  var HITSTOP_WHIFF = 0;          // whiffed strikes never freeze (v6: explicit zero)
   var MAX_PARTICLES = 80;         // cap on simultaneously live hit-spark particles
   var THROW_TECH_WINDOW = 6;      // post-grab tech lock: defender may tech on
                                   // frames 0..5 after grab contact (6 true frames)
@@ -529,7 +531,7 @@
     }
     this.hitstopFrames = HITSTOP_TECH;
     this.spawnParticles(x, y, 12, ['#39e6ff', '#ffffff', '#9fe8ff'], 2, 5, 12, 20);
-    this.lastHit = { by: 0, move: 'throw', blocked: false, parried: false, tech: true, frame: this.frame };
+    this.lastHit = { by: 0, move: 'throw', blocked: false, parried: false, tech: true, frame: this.frame, shakeDir: 0 };
     this.emit('throwTech', { a: a.id, b: b.id });
   };
 
@@ -593,8 +595,9 @@
       defender.dashFrame = DASH_FRAMES;
       defender.meter = clamp(defender.meter + METER_PARRY, 0, METER_MAX);
       attacker.comboCount = 0;
+      this.hitstopFrames = HITSTOP_PARRY;
       this.spawnParticles(contactX, contactY, 10, ['#ffe14d', '#fff3d6', '#ffffff'], 2, 5, 14, 20);
-      this.lastHit = { by: defender.id, move: hb.move, blocked: false, parried: true, frame: this.frame };
+      this.lastHit = { by: defender.id, move: hb.move, blocked: false, parried: true, frame: this.frame, shakeDir: defender.facing };
       this.emit('parry', { by: defender.id, against: attacker.id, move: hb.move });
       return;
     }
@@ -617,7 +620,7 @@
       this.hitstopFrames = HITSTOP_BLOCK;
       // Cool blue/cyan guard sparks.
       this.spawnParticles(contactX, contactY, 7, ['#39e6ff', '#9fe8ff', '#ffffff'], 1.5, 4, 10, 16);
-      this.lastHit = { by: attacker.id, move: hb.move, blocked: true, parried: false, frame: this.frame };
+      this.lastHit = { by: attacker.id, move: hb.move, blocked: true, parried: false, frame: this.frame, shakeDir: attacker.facing };
       this.emit('block', { by: attacker.id, on: defender.id, move: hb.move, chip: chip });
     } else {
       // Counter hit: striking an opponent during their own attack.
@@ -648,7 +651,7 @@
       } else {
         this.spawnParticles(contactX, contactY, 8, ['#fff3d6', '#ffd23e', '#ffffff'], 1.5, 4.5, 12, 18);
       }
-      this.lastHit = { by: attacker.id, move: hb.move, blocked: false, parried: false, frame: this.frame, damage: dmg, combo: attacker.comboCount, counter: counter };
+      this.lastHit = { by: attacker.id, move: hb.move, blocked: false, parried: false, frame: this.frame, damage: dmg, combo: attacker.comboCount, counter: counter, shakeDir: attacker.facing };
       this.emit('hit', { by: attacker.id, on: defender.id, move: hb.move, damage: dmg, health: defender.health, combo: attacker.comboCount, counter: counter });
       if (counter) this.emit('counter', { by: attacker.id, on: defender.id, move: hb.move });
       if (attacker.comboCount >= 2) this.emit('combo', { by: attacker.id, count: attacker.comboCount });
@@ -757,7 +760,7 @@
     defender.meter = clamp(defender.meter + METER_HIT_TAKEN, 0, METER_MAX);
     this.hitstopFrames = HITSTOP_THROW;
     this.spawnParticles(contactX, contactY, 10, ['#ffd23e', '#ff9f43', '#ffffff'], 2, 5, 12, 18);
-    this.lastHit = { by: attacker.id, move: 'throw', blocked: false, parried: false, frame: this.frame, damage: m.damage };
+    this.lastHit = { by: attacker.id, move: 'throw', blocked: false, parried: false, frame: this.frame, damage: m.damage, shakeDir: attacker.facing };
     this.emit('throw', { by: attacker.id, on: defender.id, damage: m.damage, health: defender.health });
 
     if (defender.health <= 0) {
@@ -871,6 +874,7 @@
       p1: snapFighter(this.p1),
       p2: snapFighter(this.p2),
       lastHit: this.lastHit,
+      shakeDir: this.lastHit && typeof this.lastHit.shakeDir === 'number' ? this.lastHit.shakeDir : 0,
       events: this.events.slice()
     };
   };
@@ -948,6 +952,8 @@
     HITSTOP_THROW: HITSTOP_THROW,
     HITSTOP_TECH: HITSTOP_TECH,
     HITSTOP_SPECIAL: HITSTOP_SPECIAL,
+    HITSTOP_PARRY: HITSTOP_PARRY,
+    HITSTOP_WHIFF: HITSTOP_WHIFF,
     MAX_PARTICLES: MAX_PARTICLES,
     THROW_TECH_WINDOW: THROW_TECH_WINDOW,
     SPECIAL_COST: SPECIAL_COST,

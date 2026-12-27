@@ -104,6 +104,59 @@
     return 'Adapting to: ' + habits.join(' · ');
   }
 
+  // -------------------------------------------------- v6: adaptation summary
+  // Three-line "How Echo Learned You" breakdown surfacing the real telemetry
+  // the Echo Ghost trained on. Pure function of the profile object returned
+  // by analyzeHabits(); zero DOM, fully deterministic.
+  //   Line 1: observed move mix (Light/Heavy/Throw/Surge percentages + jump rate)
+  //   Line 2: top observed habit and the exact counter the Echo will use
+  //   Line 3: counter-weights shifted for the next round (thresholds the
+  //           EchoGhost policy checks against this profile)
+  function pct(v) { return Math.round((v || 0) * 100) + '%'; }
+
+  function adaptationSummary(profile) {
+    if (!profile) return ['No data yet', 'Fight a round to train the Echo', ''];
+
+    // Line 1: observed move mix + jump rate.
+    var line1 = 'You: L ' + pct(profile.lightRatio) +
+      ' H ' + pct(profile.heavyRatio) +
+      ' T ' + pct(profile.throwRatio) +
+      ' S ' + pct(profile.specialRatio) +
+      ' J ' + pct(profile.jumpRatio);
+
+    // Line 2: top habit and its hard counter.
+    var habits = [
+      { name: 'Dash-Jab', ratio: profile.dashJabRatio || 0, counter: 'Echo parry-reads your dashes' },
+      { name: 'Jump-In', ratio: profile.jumpInRatio || 0, counter: 'Echo anti-airs with Heavy' },
+      { name: 'Light-Spam', ratio: profile.lightRatio || 0, counter: 'Echo blocks then whiff-punishes' },
+      { name: 'Heavy-Spam', ratio: profile.heavyRatio || 0, counter: 'Echo crouch-blocks the low' },
+      { name: 'Throw-Spam', ratio: profile.throwRatio || 0, counter: 'Echo techs or dashes out' },
+      { name: 'Surge-Spam', ratio: profile.specialRatio || 0, counter: 'Echo crouch-blocks the Surge' },
+      { name: 'Turtle', ratio: profile.blockRatio || 0, counter: 'Echo pressures with mix-ups' }
+    ];
+    habits.sort(function (a, b) { return b.ratio - a.ratio; });
+    var top = habits[0];
+    var line2 = top && top.ratio > 0.05
+      ? 'Top habit: ' + top.name + ' ' + pct(top.ratio) + ' -> ' + top.counter
+      : 'Top habit: Balanced ' + pct(profile.aggression) + ' -> Echo stays reading';
+
+    // Line 3: exact counter-weights the EchoGhost policy will apply next round.
+    // These mirror the thresholds inside EchoGhost.prototype.step so judges
+    // can see precisely which habits trigger which responses.
+    var weights = [];
+    if ((profile.jumpRatio || 0) > 0.04) weights.push('anti-air+' + pct(Math.min(0.95, 0.35 + 0.2 * 3)));
+    if ((profile.dashJabRatio || 0) > 0.15) weights.push('dash-read+' + pct(Math.min(0.85, 0.3 + 0.25 * 3)));
+    if ((profile.throwRatio || 0) > 0.15) weights.push('throw-tech+' + pct(Math.min(0.95, 0.35 + 0.2 * 3)));
+    if ((profile.specialRatio || 0) > 0.08) weights.push('surge-block+' + pct(1));
+    if ((profile.blockRatio || 0) > 0.25) weights.push('pressure+' + pct(Math.min(1, profile.blockRatio)));
+    if ((profile.attackCadence || 0) > 0.8) weights.push('whiff-punish+' + pct(Math.min(0.9, 0.25 + profile.attackCadence * 0.18 + 0.15 * 3)));
+    var line3 = weights.length
+      ? 'Echo shift: ' + weights.slice(0, 3).join(' · ')
+      : 'Echo shift: no strong reads yet, sparring baseline';
+
+    return [line1, line2, line3];
+  }
+
   // ------------------------------------------------------------------ policies
   function blankInput() {
     return { left: false, right: false, up: false, down: false, light: false, heavy: false, dash: false, throw: false, special: false };
@@ -335,6 +388,7 @@
   return {
     analyzeHabits: analyzeHabits,
     profileToDisplay: profileToDisplay,
+    adaptationSummary: adaptationSummary,
     blankInput: blankInput,
     SparringAI: SparringAI,
     EchoGhost: EchoGhost,

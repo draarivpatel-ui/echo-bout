@@ -19,6 +19,7 @@
         <button id="btn-pause" type="button" class="hud-btn" title="Pause / Resume (P)">Pause</button>
         <button id="btn-mute" type="button" class="hud-btn" aria-pressed="false" title="Toggle sound (M)">Sound: ON</button>
         <button id="btn-onebutton" type="button" class="hud-btn" aria-pressed="false" title="Accessible 1-button + direction mode">1-Button Mode: OFF</button>
+        <button id="btn-echo-card" type="button" class="hud-btn" aria-pressed="false" title="Toggle How Echo Learned You card">Echo Card: OFF</button>
         <button id="btn-menu" type="button" class="hud-btn" title="Back to menu (Esc)">Menu</button>
       </nav>
     </header>
@@ -41,6 +42,13 @@
           <button type="button" class="tc-btn tc-action tc-special" data-action="special" aria-label="Echo Surge special">S</button>
         </div>
       </div>
+
+      <aside id="echo-card" class="hidden" aria-live="polite" aria-label="How Echo Learned You adaptation summary">
+        <h2 id="echo-card-title">HOW ECHO LEARNED YOU</h2>
+        <p id="echo-card-line1" class="echo-card-line"></p>
+        <p id="echo-card-line2" class="echo-card-line"></p>
+        <p id="echo-card-line3" class="echo-card-line"></p>
+      </aside>
 
       <section id="menu" class="screen">
         <h1>ECHO<span>BOUT</span></h1>

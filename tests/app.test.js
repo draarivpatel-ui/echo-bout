@@ -290,10 +290,10 @@ test('sw.js cache pruning is scoped to echo-bout-* caches only', () => {
     'only deletes caches prefixed with echo-bout-');
 });
 
-test('sw.js cache version is bumped to v7', () => {
+test('sw.js cache version is bumped to v8', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v7'/.test(sw), 'cache name is echo-bout-v7');
-  assert.ok(!/'echo-bout-v6'/.test(sw), 'old v6 cache name gone');
+  assert.ok(/'echo-bout-v8'/.test(sw), 'cache name is echo-bout-v8');
+  assert.ok(!/'echo-bout-v7'/.test(sw), 'old v7 cache name gone');
 });
 
 test('sw.js calls event.waitUntil synchronously during fetch dispatch (P2-1)', () => {

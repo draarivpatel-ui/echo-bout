@@ -221,6 +221,8 @@
     this.recorder = null;
     this.echoProfile = null;
     this.echoDisplay = '';
+    this.echoCardLines = null;   // v6: 3-line adaptation summary
+    this.echoCardVisible = false; // v6: HUD toggle state
     this.roundIntros = {};
     this.transitionTimer = 0;
     this.replayBuffer = [];
@@ -326,6 +328,8 @@
     this.snap = null;
     this.paused = false;
     this.prePauseState = null;
+    this.echoCardLines = null;
+    this.setEchoCardVisible(false);
     if (this.ui.menu) this.ui.menu.classList.remove('hidden');
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
     if (this.ui.overlay) this.ui.overlay.classList.add('hidden');
@@ -344,6 +348,8 @@
     this.recorder = new Engine.RoundRecorder(1);
     this.echoProfile = null;
     this.echoDisplay = '';
+    this.echoCardLines = null;
+    this.setEchoCardVisible(false);
     this.renderer.mode = 'arcade';
     this.renderer.setArena(0);
     this.renderer.echoProfileText = '';
@@ -359,6 +365,8 @@
     this.appState = 'playing';
     this.paused = false;
     this.stopAttract();
+    this.echoCardLines = null;
+    this.setEchoCardVisible(false);
     this.match = new Engine.Match({ roundsToWin: 99, seed: 2000 });
     this.ai = new EchoAI.SparringAI(31337);
     this.renderer.mode = 'training';
@@ -384,6 +392,8 @@
     this.recorder = new Engine.RoundRecorder(1);
     this.echoProfile = null;
     this.echoDisplay = '';
+    this.echoCardLines = null;
+    this.setEchoCardVisible(false);
     this.renderer.mode = 'arcade';
     this.renderer.setArena(0);
     this.renderer.setBanner('GUIDED DEMO', 'Deterministic AI vs Echo exhibition', 110);
@@ -620,11 +630,37 @@
     }
   };
 
+  // v6: refresh the "How Echo Learned You" card from the current profile.
+  // Pure DOM text update; never touches the simulation.
+  App.prototype.updateEchoCard = function () {
+    if (!this.echoProfile) { this.echoCardLines = null; return; }
+    this.echoCardLines = EchoAI.adaptationSummary(this.echoProfile);
+    var ids = ['echo-card-line1', 'echo-card-line2', 'echo-card-line3'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el) el.textContent = this.echoCardLines[i] || '';
+    }
+  };
+
+  App.prototype.setEchoCardVisible = function (visible) {
+    this.echoCardVisible = !!visible;
+    var card = document.getElementById('echo-card');
+    if (card) card.classList.toggle('hidden', !this.echoCardVisible || !this.echoCardLines);
+    var btn = document.getElementById('btn-echo-card');
+    if (btn) {
+      btn.textContent = 'Echo Card: ' + (this.echoCardVisible ? 'ON' : 'OFF');
+      btn.setAttribute('aria-pressed', String(this.echoCardVisible));
+    }
+  };
+
   App.prototype.onRoundEnd = function () {
     // Train the Reactive Echo Ghost from this round's recorded habits.
     if (this.recorder && this.recorder.totalFrames > 0) {
       this.echoProfile = EchoAI.analyzeHabits(this.recorder);
       this.echoDisplay = EchoAI.profileToDisplay(this.echoProfile);
+      this.updateEchoCard();
+      // Auto-show the card on round end so judges see the adaptation.
+      this.setEchoCardVisible(true);
     }
     this.appState = 'transition';
     this.transitionTimer = 150;
@@ -672,6 +708,8 @@
 
   App.prototype.onMatchEnd = function () {
     this.appState = 'matchEnd';
+    // v6: keep the adaptation card visible on the match-end screen.
+    if (this.echoCardLines) this.setEchoCardVisible(true);
     var w = this.match.matchWinner;
     var text = w === 1 ? 'YOU WIN' : (w === 2 ? (this.mode === 'demo' ? 'ECHO WINS' : 'ECHO GHOST WINS') : 'DRAW');
     this.renderer.setBanner(text, this.echoDisplay, 100000);
@@ -813,6 +851,9 @@
       getSnapshot: function () { return self.snap; },
       getEchoDisplay: function () { return self.echoDisplay; },
       getProfile: function () { return self.echoProfile; },
+      getEchoCardLines: function () { return self.echoCardLines; },
+      isEchoCardVisible: function () { return self.echoCardVisible; },
+      setEchoCardVisible: function (v) { self.setEchoCardVisible(v); },
       getFrameData: function () { return self.frameDataLines; },
       isManual: function () { return self.manual; },
       setManual: function (v) { self.manual = !!v; },
@@ -983,6 +1024,10 @@
         b.textContent = '1-Button Mode: ' + (app.input.oneButton ? 'ON' : 'OFF');
         b.setAttribute('aria-pressed', String(app.input.oneButton));
       }
+      if (EchoAudio) EchoAudio.click();
+    });
+    on('btn-echo-card', function () {
+      app.setEchoCardVisible(!app.echoCardVisible);
       if (EchoAudio) EchoAudio.click();
     });
 
