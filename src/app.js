@@ -214,7 +214,7 @@
     this.renderer = new EchoRenderer.Renderer(canvas);
     this.input = new InputManager();
     this.input.attach(global);
-    this.mode = 'menu';          // menu | arcade | training | demo
+    this.mode = 'menu';          // menu | arcade | training | demo | gauntlet
     this.appState = 'menu';      // menu | playing | transition | matchEnd | replay | paused
     this.match = null;
     this.ai = null;              // opponent controller for P2
@@ -225,6 +225,14 @@
     this.echoCardVisible = false; // v6: HUD toggle state
     this.postMatchLines = null;  // v7: post-match habit breakdown lines
     this.matchSeed = 0;          // v7: current match seed for share summary
+    // v8: Arcade Gauntlet state (3-stage ladder)
+    this.gauntletStage = 0;        // 0 = not in gauntlet, 1-3 = current stage
+    this.gauntletResults = [];     // per-stage results: {stage, won, roundsWon, bestCombo}
+    this.gauntletHabits = null;    // accumulated habit profile for stage 3 Echo
+    this.gauntletTotalRoundsWon = 0;
+    this.gauntletBestCombo = 0;
+    this.gauntletSummaryLines = null; // v8: end-of-gauntlet summary card lines
+    this.gauntletBestRecord = null;   // v8: localStorage best gauntlet record
     this.roundIntros = {};
     this.transitionTimer = 0;
     this.replayBuffer = [];
@@ -332,7 +340,14 @@
     this.prePauseState = null;
     this.echoCardLines = null;
     this.postMatchLines = null;
+    this.gauntletStage = 0;
+    this.gauntletResults = [];
+    this.gauntletHabits = null;
+    this.gauntletSummaryLines = null;
     this.setEchoCardVisible(false);
+    this.updateGauntletPips();
+    var gcard = document.getElementById('gauntlet-summary-card');
+    if (gcard) gcard.classList.add('hidden');
     if (this.ui.menu) this.ui.menu.classList.remove('hidden');
     if (this.ui.hud) this.ui.hud.classList.add('hidden');
     if (this.ui.overlay) this.ui.overlay.classList.add('hidden');
@@ -412,6 +427,268 @@
     if (EchoAudio) EchoAudio.bell();
   };
 
+  // ------------------------------------------------------------- gauntlet (v8)
+  // 3-Stage Arcade Gauntlet: a deterministic ladder of 3 distinct opponents.
+  //   Stage 1: RushdownStriker (aggressive pressure)
+  //   Stage 2: IronCounter (patient defender, techs throws)
+  //   Stage 3: EchoGhost (adaptive mirror carrying habits from stages 1-2)
+  App.prototype.startGauntlet = function () {
+    this.mode = 'gauntlet';
+    this.appState = 'playing';
+    this.paused = false;
+    this.stopAttract();
+    this.gauntletStage = 0;
+    this.gauntletResults = [];
+    this.gauntletHabits = null;
+    this.gauntletTotalRoundsWon = 0;
+    this.gauntletBestCombo = 0;
+    this.gauntletSummaryLines = null;
+    this.gauntletBestRecord = this.loadBestGauntlet();
+    this.echoCardLines = null;
+    this.postMatchLines = null;
+    this.setEchoCardVisible(false);
+    this.hideMenu();
+    this.startGauntletStage(1);
+  };
+
+  App.prototype.startGauntletStage = function (stage) {
+    this.gauntletStage = stage;
+    this.appState = 'playing';
+    this.paused = false;
+    // Each gauntlet stage is a single-round match for quick judge pace.
+    var seed = 3000 + stage * 111;
+    this.match = new Engine.Match({ roundsToWin: 1, seed: seed, reducedMotion: this.renderer.reducedMotion });
+    this.matchSeed = seed;
+    this.recorder = new Engine.RoundRecorder(1);
+    this.echoProfile = null;
+    this.echoDisplay = '';
+    this.echoCardLines = null;
+    this.postMatchLines = null;
+    this.setEchoCardVisible(false);
+
+    // Select the AI opponent for this stage.
+    if (stage === 1) {
+      this.ai = new EchoAI.RushdownStriker(1001);
+    } else if (stage === 2) {
+      this.ai = new EchoAI.IronCounter(2002);
+    } else {
+      // Stage 3: Echo Ghost carrying forward habits from stages 1-2.
+      var profile = this.gauntletHabits || {
+        totalFrames: 1, attackCount: 0, attackCadence: 0,
+        lightRatio: 0, heavyRatio: 0, throwRatio: 0, specialRatio: 0,
+        jumpRatio: 0, blockRatio: 0, dashRatio: 0,
+        favoriteRange: 100, rangeBuckets: { close: 0, mid: 0, far: 0 },
+        dashJabRatio: 0, jumpInRatio: 0, punishableRatio: 0, aggression: 0
+      };
+      this.ai = new EchoAI.EchoGhost(profile, { level: 3, seed: 3003 });
+      this.echoProfile = profile;
+      this.echoDisplay = EchoAI.profileToDisplay(profile);
+    }
+
+    this.renderer.mode = 'arcade';
+    this.renderer.setArena(EchoAI.gauntletArena(stage));
+    this.renderer.echoProfileText = this.echoDisplay;
+    var tell = EchoAI.gauntletTell(stage);
+    var arenaName = this.renderer.arena().name;
+    this.renderer.setBanner('STAGE ' + stage + '/3', tell, 140);
+    this.updateGauntletPips();
+    this.snap = this.match.snapshot();
+    this.announce('Gauntlet stage ' + stage + ' of 3 on ' + arenaName + '. ' + tell);
+    if (EchoAudio) EchoAudio.bell();
+  };
+
+  // Merge this stage's recorded habits into the gauntlet habit profile so
+  // the stage 3 Echo boss has learned from everything the player did.
+  App.prototype.accumulateGauntletHabits = function () {
+    if (!this.recorder || this.recorder.totalFrames === 0) return;
+    var stageProfile = EchoAI.analyzeHabits(this.recorder);
+    if (!this.gauntletHabits) {
+      this.gauntletHabits = stageProfile;
+      return;
+    }
+    // Weighted merge: combine previous accumulated profile with this stage's.
+    var prev = this.gauntletHabits;
+    var prevFrames = prev.totalFrames || 1;
+    var newFrames = stageProfile.totalFrames || 1;
+    var totalFrames = prevFrames + newFrames;
+    var wPrev = prevFrames / totalFrames;
+    var wNew = newFrames / totalFrames;
+    this.gauntletHabits = {
+      totalFrames: totalFrames,
+      attackCount: prev.attackCount + stageProfile.attackCount,
+      attackCadence: prev.attackCadence * wPrev + stageProfile.attackCadence * wNew,
+      lightRatio: prev.lightRatio * wPrev + stageProfile.lightRatio * wNew,
+      heavyRatio: prev.heavyRatio * wPrev + stageProfile.heavyRatio * wNew,
+      throwRatio: prev.throwRatio * wPrev + stageProfile.throwRatio * wNew,
+      specialRatio: prev.specialRatio * wPrev + stageProfile.specialRatio * wNew,
+      jumpRatio: prev.jumpRatio * wPrev + stageProfile.jumpRatio * wNew,
+      blockRatio: prev.blockRatio * wPrev + stageProfile.blockRatio * wNew,
+      dashRatio: prev.dashRatio * wPrev + stageProfile.dashRatio * wNew,
+      favoriteRange: prev.favoriteRange * wPrev + stageProfile.favoriteRange * wNew,
+      rangeBuckets: {
+        close: prev.rangeBuckets.close + stageProfile.rangeBuckets.close,
+        mid: prev.rangeBuckets.mid + stageProfile.rangeBuckets.mid,
+        far: prev.rangeBuckets.far + stageProfile.rangeBuckets.far
+      },
+      dashJabRatio: prev.dashJabRatio * wPrev + stageProfile.dashJabRatio * wNew,
+      jumpInRatio: prev.jumpInRatio * wPrev + stageProfile.jumpInRatio * wNew,
+      punishableRatio: prev.punishableRatio * wPrev + stageProfile.punishableRatio * wNew,
+      aggression: prev.aggression * wPrev + stageProfile.aggression * wNew
+    };
+  };
+
+  // Called when a gauntlet stage match ends. Records the result and either
+  // advances to the next stage or ends the gauntlet run.
+  App.prototype.onGauntletStageEnd = function () {
+    var w = this.match.matchWinner;
+    var won = w === 1;
+    var snap = this.match.snapshot();
+    var bestCombo = Math.max(snap.p1.comboCount || 0, this.gauntletBestCombo);
+    // Track the best combo across the whole gauntlet run.
+    if (snap.stats) {
+      // Approximate best combo from hits landed (combo counter resets).
+      bestCombo = Math.max(bestCombo, snap.p1.comboCount || 0);
+    }
+    this.gauntletBestCombo = bestCombo;
+    if (won) this.gauntletTotalRoundsWon++;
+
+    this.gauntletResults.push({
+      stage: this.gauntletStage,
+      won: won,
+      roundsWon: won ? 1 : 0,
+      bestCombo: snap.p1.comboCount || 0
+    });
+
+    // Accumulate habits for the stage 3 Echo boss.
+    this.accumulateGauntletHabits();
+
+    if (won && this.gauntletStage < 3) {
+      // Advance to the next stage after a brief transition.
+      this.appState = 'transition';
+      this.transitionTimer = 120;
+      var nextStage = this.gauntletStage + 1;
+      var nextTell = EchoAI.gauntletTell(nextStage);
+      this.renderer.setBanner('STAGE ' + this.gauntletStage + ' CLEAR', 'Next: ' + nextTell, 120);
+      this.announce('Stage ' + this.gauntletStage + ' cleared. Next: stage ' + nextStage + '. ' + nextTell);
+    } else {
+      // Gauntlet run over (won stage 3 or lost any stage).
+      this.onGauntletEnd();
+    }
+  };
+
+  App.prototype.advanceGauntletStage = function () {
+    if (this.gauntletStage < 3) {
+      this.startGauntletStage(this.gauntletStage + 1);
+    } else {
+      this.onGauntletEnd();
+    }
+  };
+
+  App.prototype.onGauntletEnd = function () {
+    this.appState = 'matchEnd';
+    var stagesCleared = 0;
+    for (var i = 0; i < this.gauntletResults.length; i++) {
+      if (this.gauntletResults[i].won) stagesCleared++;
+    }
+    // Determine top adapted habit from accumulated profile.
+    var topHabit = '';
+    if (this.gauntletHabits) {
+      var display = EchoAI.profileToDisplay(this.gauntletHabits);
+      topHabit = display.replace('Adapting to: ', '');
+    }
+    var grade = EchoAI.gauntletGrade(stagesCleared, this.gauntletTotalRoundsWon, this.gauntletBestCombo, 0);
+
+    // Update best record in localStorage (safe fallback when blocked).
+    var prevBest = this.gauntletBestRecord;
+    var newBest = null;
+    if (!prevBest || stagesCleared > prevBest.stagesCleared ||
+        (stagesCleared === prevBest.stagesCleared && grade < prevBest.grade)) {
+      newBest = { stagesCleared: stagesCleared, grade: grade, roundsWon: this.gauntletTotalRoundsWon };
+      this.saveBestGauntlet(newBest);
+      this.gauntletBestRecord = newBest;
+    }
+
+    var bestRecordStr = this.gauntletBestRecord
+      ? this.gauntletBestRecord.stagesCleared + '/3 ' + this.gauntletBestRecord.grade
+      : '';
+    this.gauntletSummaryLines = EchoAI.gauntletSummary(
+      stagesCleared, this.gauntletTotalRoundsWon, this.gauntletBestCombo,
+      topHabit, grade, bestRecordStr
+    );
+
+    var title = stagesCleared >= 3 ? 'GAUNTLET CHAMPION' : 'GAUNTLET RUN OVER';
+    this.renderer.setBanner(title, 'Grade ' + grade, 100000);
+    this.announce('Gauntlet over. ' + title + '. Grade ' + grade + '. Stages cleared ' + stagesCleared + ' of 3.');
+
+    // Populate the overlay with the run summary.
+    if (this.ui.overlay) {
+      this.ui.overlay.classList.remove('hidden');
+      if (this.ui.overlayTitle) this.ui.overlayTitle.textContent = title;
+      if (this.ui.overlaySub) this.ui.overlaySub.textContent = this.gauntletSummaryLines[0];
+    }
+    this.updateGauntletSummaryCard();
+    this.updateGauntletPips();
+  };
+
+  App.prototype.updateGauntletSummaryCard = function () {
+    if (!this.gauntletSummaryLines) return;
+    var ids = ['gauntlet-line1', 'gauntlet-line2', 'gauntlet-line3'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el) el.textContent = this.gauntletSummaryLines[i] || '';
+    }
+    var card = document.getElementById('gauntlet-summary-card');
+    if (card) card.classList.remove('hidden');
+  };
+
+  App.prototype.updateGauntletPips = function () {
+    var pips = document.getElementById('gauntlet-pips');
+    if (!pips) return;
+    if (this.mode !== 'gauntlet' || this.gauntletStage === 0) {
+      pips.classList.add('hidden');
+      return;
+    }
+    pips.classList.remove('hidden');
+    var label = document.getElementById('gauntlet-stage-label');
+    if (label) label.textContent = 'Stage ' + this.gauntletStage + '/3';
+    var row = document.getElementById('gauntlet-pip-row');
+    if (!row) return;
+    // Build pips with DOM API (zero innerHTML) for hygiene compliance.
+    while (row.firstChild) row.removeChild(row.firstChild);
+    for (var i = 1; i <= 3; i++) {
+      var pip = document.createElement('span');
+      pip.className = 'gauntlet-pip' +
+        (i < this.gauntletStage ? ' pip-done' : (i === this.gauntletStage ? ' pip-active' : ''));
+      pip.textContent = String(i);
+      pip.setAttribute('aria-label', 'Stage ' + i +
+        (i < this.gauntletStage ? ' cleared' : (i === this.gauntletStage ? ' current' : '')));
+      row.appendChild(pip);
+    }
+  };
+
+  // localStorage best gauntlet record with safe fallback when storage blocked.
+  App.prototype.loadBestGauntlet = function () {
+    try {
+      if (typeof localStorage === 'undefined') return null;
+      var raw = localStorage.getItem('echoBoutBestGauntlet');
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.stagesCleared === 'number' && typeof parsed.grade === 'string') {
+        return parsed;
+      }
+      return null;
+    } catch (e) {
+      return null; // storage blocked or corrupted: safe fallback
+    }
+  };
+
+  App.prototype.saveBestGauntlet = function (record) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem('echoBoutBestGauntlet', JSON.stringify(record));
+    } catch (e) { /* storage blocked: ignore */ }
+  };
+
   App.prototype.hideMenu = function () {
     if (this.ui.menu) this.ui.menu.classList.add('hidden');
     if (this.ui.hud) this.ui.hud.classList.remove('hidden');
@@ -463,6 +740,7 @@
     if (this.mode === 'arcade') this.startArcade();
     else if (this.mode === 'training') this.startTraining();
     else if (this.mode === 'demo') this.startDemo();
+    else if (this.mode === 'gauntlet') this.startGauntlet();
   };
 
   // ------------------------------------------------------------- simulation
@@ -498,7 +776,10 @@
       // keep simulating the settled round-end scene
       this.match.step(EchoAI.blankInput(), EchoAI.blankInput());
       this.snap = this.match.snapshot();
-      if (this.transitionTimer <= 0) this.advanceRound();
+      if (this.transitionTimer <= 0) {
+        if (this.mode === 'gauntlet') this.advanceGauntletStage();
+        else this.advanceRound();
+      }
       return;
     }
 
@@ -536,13 +817,16 @@
       }
     }
 
-    // round flow (arcade / demo)
+    // round flow (arcade / demo / gauntlet)
     // v7: KO now transitions fight -> koSlowmo -> roundEnd, so detect roundEnd
     // from any prior phase (not just 'fight').
-    if (this.mode === 'arcade' || this.mode === 'demo') {
+    if (this.mode === 'arcade' || this.mode === 'demo' || this.mode === 'gauntlet') {
       if (prevPhase !== 'roundEnd' && prevPhase !== 'matchEnd' &&
           (this.match.phase === 'roundEnd' || this.match.phase === 'matchEnd')) {
-        if (this.match.phase === 'matchEnd') {
+        if (this.mode === 'gauntlet') {
+          // Gauntlet stages are single-round matches; matchEnd fires directly.
+          this.onGauntletStageEnd();
+        } else if (this.match.phase === 'matchEnd') {
           this.onMatchEnd();
         } else {
           this.onRoundEnd();
@@ -883,7 +1167,7 @@
         this.startReplay();
       }
     } else {
-      // arcade / demo: restart the current bout cleanly
+      // arcade / demo / gauntlet: restart the current bout cleanly
       this.restart();
     }
   };
@@ -967,8 +1251,19 @@
         if (m === 'arcade') self.startArcade();
         else if (m === 'training') self.startTraining();
         else if (m === 'demo') self.startDemo();
+        else if (m === 'gauntlet') self.startGauntlet();
         else self.showMenu();
       },
+      // v8: gauntlet hooks
+      getGauntletStage: function () { return self.gauntletStage; },
+      getGauntletResults: function () { return self.gauntletResults.slice(); },
+      getGauntletHabits: function () { return self.gauntletHabits; },
+      getGauntletSummaryLines: function () { return self.gauntletSummaryLines; },
+      getGauntletBestRecord: function () { return self.gauntletBestRecord; },
+      getGauntletTotalRoundsWon: function () { return self.gauntletTotalRoundsWon; },
+      getGauntletBestCombo: function () { return self.gauntletBestCombo; },
+      startGauntlet: function () { self.startGauntlet(); },
+      startGauntletStage: function (n) { self.startGauntletStage(n); },
       // Deterministic stepping for headless tests.
       stepFrames: function (n, p1Input) {
         for (var i = 0; i < n; i++) {
@@ -1090,6 +1385,7 @@
     var byId = function (id) { return document.getElementById(id); };
     var on = function (id, fn) { var el = byId(id); if (el) el.addEventListener('click', fn); };
     on('btn-arcade', function () { if (EchoAudio) EchoAudio.click(); app.startArcade(); });
+    on('btn-gauntlet', function () { if (EchoAudio) EchoAudio.click(); app.startGauntlet(); });
     on('btn-training', function () { if (EchoAudio) EchoAudio.click(); app.startTraining(); });
     on('btn-demo', function () { if (EchoAudio) EchoAudio.click(); app.startDemo(); });
     on('btn-menu', function () { if (EchoAudio) EchoAudio.click(); app.showMenu(); });
@@ -1099,6 +1395,7 @@
       if (app.mode === 'arcade') app.startArcade();
       else if (app.mode === 'training') app.startTraining();
       else if (app.mode === 'demo') app.startDemo();
+      else if (app.mode === 'gauntlet') app.startGauntlet();
     });
     on('btn-boxes', function () {
       app.renderer.showBoxes = !app.renderer.showBoxes;

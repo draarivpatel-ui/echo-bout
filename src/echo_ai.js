@@ -433,6 +433,198 @@
     return input;
   };
 
+  // --------------------------------------- v8: Arcade Gauntlet stage opponents
+  // Stage 1: RushdownStriker. Relentless pressure fighter that closes distance
+  // fast with dashes and strings lights. Deterministic seeded RNG, zero DOM.
+  function RushdownStriker(seed) {
+    this.rng = Engine.makeRng(seed != null ? seed : 1001);
+    this.cooldown = 0;
+    this.pressureTimer = 0;
+  }
+
+  RushdownStriker.prototype.step = function (self, opp) {
+    var input = blankInput();
+    if (this.cooldown > 0) this.cooldown--;
+    if (this.pressureTimer > 0) this.pressureTimer--;
+    var dist = Math.abs(opp.x - self.x);
+    var dirToOpp = opp.x >= self.x ? 1 : -1;
+    var move = function (dir) { if (dir === 1) input.right = true; else input.left = true; };
+
+    // Always close distance aggressively.
+    if (dist > 120) {
+      move(dirToOpp);
+      // Dash in to close the gap faster.
+      if (this.rng() < 0.3 && this.cooldown === 0) { input.dash = true; this.cooldown = 10; return input; }
+      return input;
+    }
+
+    // In range: relentless pressure with light strings and occasional heavies.
+    if (this.cooldown === 0) {
+      var r = this.rng();
+      if (dist < 70) {
+        // Close range: light strings, mix in throws to beat turtles.
+        if (r < 0.45) { input.light = true; this.cooldown = 8; this.pressureTimer = 12; }
+        else if (r < 0.65) { input.heavy = true; this.cooldown = 14; }
+        else if (r < 0.80) { input.throw = true; this.cooldown = 16; }
+        else if (r < 0.90 && (self.meter || 0) >= Engine.SPECIAL_COST) { input.special = true; this.cooldown = 18; }
+        else { move(dirToOpp); }
+      } else {
+        // Mid range: dash in or poke with lights.
+        if (r < 0.35) { input.dash = true; this.cooldown = 10; }
+        else if (r < 0.60) { input.light = true; this.cooldown = 10; }
+        else if (r < 0.75) { move(dirToOpp); }
+        else if (r < 0.88) { input.heavy = true; this.cooldown = 16; }
+        else if ((self.meter || 0) >= Engine.SPECIAL_COST) { input.special = true; this.cooldown = 20; }
+        else { move(dirToOpp); }
+      }
+      return input;
+    }
+
+    // During cooldown, keep pressuring forward.
+    if (dist > 60) move(dirToOpp);
+    // Occasionally jump to stay unpredictable.
+    if (this.rng() < 0.05) input.up = true;
+    return input;
+  };
+
+  // Stage 2: IronCounter. Patient defender that blocks predictable strings,
+  // whiff-punishes, and techs throws. Deterministic seeded RNG, zero DOM.
+  function IronCounter(seed) {
+    this.rng = Engine.makeRng(seed != null ? seed : 2002);
+    this.cooldown = 0;
+    this.blockHold = 0;
+    this.punishTimer = 0;
+    this.lastOppMove = null;
+    this.sameMoveCount = 0;
+  }
+
+  IronCounter.prototype.step = function (self, opp) {
+    var input = blankInput();
+    if (this.cooldown > 0) this.cooldown--;
+    if (this.blockHold > 0) this.blockHold--;
+    if (this.punishTimer > 0) this.punishTimer--;
+    var dist = Math.abs(opp.x - self.x);
+    var dirToOpp = opp.x >= self.x ? 1 : -1;
+    var move = function (dir) { if (dir === 1) input.right = true; else input.left = true; };
+
+    // Track predictable strings: same move repeated.
+    if (opp.state === STATE.ATTACK && opp.move === this.lastOppMove) {
+      this.sameMoveCount++;
+    } else if (opp.state === STATE.ATTACK) {
+      this.sameMoveCount = 1;
+      this.lastOppMove = opp.move;
+    }
+
+    // Tech throws: if opponent throws and we're in range, tech back.
+    if (opp.state === STATE.ATTACK && opp.move === 'throw' && dist < 80) {
+      if (this.rng() < 0.7) { input.throw = true; return input; }
+      input.dash = true; // dash out of grab range
+      return input;
+    }
+
+    // Punish whiffed attacks: if opponent is in recovery, strike.
+    if (opp.state === STATE.ATTACK) {
+      var m = MOVES[opp.move] || MOVES.light;
+      var recovering = opp.moveFrame >= m.startup + m.active;
+      if (recovering && dist < m.reach + 30 && this.cooldown === 0) {
+        // Whiff punish with the fastest option.
+        input.light = true;
+        this.cooldown = 12;
+        this.punishTimer = 20;
+        return input;
+      }
+      // Block predictable strings (same move 2+ times).
+      if (this.sameMoveCount >= 2 && dist < m.reach + 20) {
+        input.down = true;
+        this.blockHold = 10;
+        return input;
+      }
+      // Default: block incoming strikes.
+      if (dist < m.reach + 15 && this.rng() < 0.6) {
+        input.down = true;
+        this.blockHold = 8;
+        return input;
+      }
+    }
+
+    // Hold block if recently blocking.
+    if (this.blockHold > 0) { input.down = true; return input; }
+
+    // Patient spacing: maintain mid-range, poke occasionally.
+    if (this.cooldown > 0) {
+      if (dist < 80) move(-dirToOpp); // back off after attacking
+      else if (dist > 140) move(dirToOpp);
+      return input;
+    }
+
+    var r = this.rng();
+    if (dist > 160) {
+      move(dirToOpp);
+    } else if (dist > 100) {
+      // Mid range: wait and poke.
+      if (r < 0.3) move(dirToOpp);
+      else if (r < 0.5) input.light = true, this.cooldown = 14;
+      else if (r < 0.65) input.down = true, this.blockHold = 6;
+      else move(-dirToOpp);
+    } else {
+      // Close range: punish or reset to neutral.
+      if (r < 0.25) { input.light = true; this.cooldown = 12; }
+      else if (r < 0.40) { input.heavy = true; this.cooldown = 18; }
+      else if (r < 0.55) { input.throw = true; this.cooldown = 16; }
+      else if (r < 0.75) { input.down = true; this.blockHold = 8; }
+      else { move(-dirToOpp); }
+    }
+    return input;
+  };
+
+  // --------------------------------------- v8: gauntlet grading + summary
+  // Deterministic S/A/B/C grade from gauntlet run results. Pure function,
+  // zero Math.random, zero DOM. Grade based on stages cleared and performance.
+  function gauntletGrade(stagesCleared, totalRoundsWon, bestCombo, topHabitRatio) {
+    // S: cleared all 3 stages with strong performance
+    if (stagesCleared >= 3 && totalRoundsWon >= 3 && bestCombo >= 3) return 'S';
+    // A: cleared all 3 stages
+    if (stagesCleared >= 3) return 'A';
+    // B: cleared 2 stages
+    if (stagesCleared >= 2) return 'B';
+    // C: cleared 0-1 stages
+    return 'C';
+  }
+
+  // Build the end-of-gauntlet Run Summary lines. Pure function of the run
+  // state; zero DOM, fully deterministic, zero em/en dashes.
+  //   Line 1: stages cleared + total rounds won + best combo
+  //   Line 2: top adapted habit the Echo learned
+  //   Line 3: deterministic grade + best gauntlet record
+  function gauntletSummary(stagesCleared, totalRoundsWon, bestCombo, topHabit, grade, bestRecord) {
+    var line1 = 'Stages ' + stagesCleared + '/3 · Rounds won ' + totalRoundsWon +
+      ' · Best combo ' + bestCombo + ' hit' + (bestCombo === 1 ? '' : 's');
+    var line2 = topHabit
+      ? 'Echo learned: ' + topHabit
+      : 'Echo learned: no strong habit detected';
+    var line3 = 'Grade ' + grade +
+      (bestRecord ? ' · Best: ' + bestRecord : '');
+    return [line1, line2, line3];
+  }
+
+  // Stage tell lines shown before each gauntlet bout (1 line each).
+  var GAUNTLET_TELLS = [
+    'Rushdown Striker: relentless pressure, dash-ins and light strings',
+    'Iron Counter: patient defense, punishes strings and techs throws',
+    'Echo: adaptive mirror that learned how YOU fight in stages 1-2'
+  ];
+
+  function gauntletTell(stage) {
+    return GAUNTLET_TELLS[Math.max(0, Math.min(2, (stage || 1) - 1))];
+  }
+
+  // Arena accent tints per gauntlet stage (renderer arena index override).
+  var GAUNTLET_ARENAS = [0, 2, 1]; // courtyard, rooftop, dojo
+
+  function gauntletArena(stage) {
+    return GAUNTLET_ARENAS[Math.max(0, Math.min(2, (stage || 1) - 1))];
+  }
+
   return {
     analyzeHabits: analyzeHabits,
     profileToDisplay: profileToDisplay,
@@ -441,6 +633,14 @@
     blankInput: blankInput,
     SparringAI: SparringAI,
     EchoGhost: EchoGhost,
-    GuidedDemo: GuidedDemo
+    GuidedDemo: GuidedDemo,
+    RushdownStriker: RushdownStriker,
+    IronCounter: IronCounter,
+    gauntletGrade: gauntletGrade,
+    gauntletSummary: gauntletSummary,
+    gauntletTell: gauntletTell,
+    gauntletArena: gauntletArena,
+    GAUNTLET_TELLS: GAUNTLET_TELLS,
+    GAUNTLET_ARENAS: GAUNTLET_ARENAS
   };
 });

@@ -13,6 +13,7 @@
   <main id="app">
     <header id="hud" class="hidden">
       <span id="hud-mode">Echo Bout</span>
+      <span id="gauntlet-pips" class="hidden" aria-label="Gauntlet stage progress"><span id="gauntlet-stage-label">Stage 1/3</span><span id="gauntlet-pip-row"></span></span>
       <nav>
         <button id="btn-boxes" type="button" class="hud-btn" title="Toggle hitbox overlay (B)">Hitboxes: ON</button>
         <button id="btn-replay" type="button" class="hud-btn" title="Replay / Restart (R)">Replay</button>
@@ -53,6 +54,7 @@
       <section id="menu" class="screen">
         <h1>ECHO<span>BOUT</span></h1>
         <div class="menu-buttons">
+          <button id="btn-gauntlet" type="button" class="big">Arcade Gauntlet<small>3 stages: Rushdown, Iron Counter, Echo Boss</small></button>
           <button id="btn-arcade" type="button" class="big">Echo Arcade<small>3 rounds, 3 arenas, the Echo adapts</small></button>
           <button id="btn-training" type="button" class="big">Training Lab<small>Hitboxes, frame data, slow-mo replay</small></button>
           <button id="btn-demo" type="button" class="big">Guided Judge Demo<small>1-click deterministic exhibition bout</small></button>
@@ -87,6 +89,12 @@
           <p id="post-match-line1" class="post-match-line"></p>
           <p id="post-match-line2" class="post-match-line"></p>
           <p id="post-match-line3" class="post-match-line"></p>
+        </aside>
+        <aside id="gauntlet-summary-card" class="hidden" aria-live="polite" aria-label="Gauntlet Run Summary">
+          <h3 id="gauntlet-summary-title">GAUNTLET RUN SUMMARY</h3>
+          <p id="gauntlet-line1" class="gauntlet-line"></p>
+          <p id="gauntlet-line2" class="gauntlet-line"></p>
+          <p id="gauntlet-line3" class="gauntlet-line"></p>
         </aside>
         <div class="menu-buttons">
           <button id="btn-copy-share" type="button" class="big">Copy Match Seed / Share Summary</button>

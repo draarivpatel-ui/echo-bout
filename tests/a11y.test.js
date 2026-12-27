@@ -247,9 +247,10 @@ test('P1: reduced motion never touches core simulation physics (v7: only gates K
 });
 
 // ---------------------------------------------------- SW cache version bump
-test('SW: cache version is echo-bout-v9 with navigation-only fallback intact', () => {
+test('SW: cache version is echo-bout-v10 with navigation-only fallback intact', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v9'/.test(sw), 'cache name is echo-bout-v9');
+  assert.ok(/'echo-bout-v10'/.test(sw), 'cache name is echo-bout-v10');
+  assert.ok(!/'echo-bout-v9'/.test(sw), 'old v9 cache name gone');
   assert.ok(!/'echo-bout-v8'/.test(sw), 'old v8 cache name gone');
   assert.ok(/event\.request\.mode\s*===\s*'navigate'/.test(sw), 'navigation-only fallback kept');
   assert.ok(/k\.indexOf\('echo-bout-'\)\s*===\s*0/.test(sw), 'scoped cache pruning kept');
