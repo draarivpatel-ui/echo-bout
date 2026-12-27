@@ -584,3 +584,83 @@ test('v7: snapshot exposes koSlowmoFrames, koFlashFrames, koSlowmoActive', () =>
   assert.equal(snap.koSlowmoFrames, 0, 'starts at 0 during fight');
   assert.equal(snap.koSlowmoActive, false, 'starts inactive during fight');
 });
+
+// ================================== v7: P2 review fixes (fresh review of v7)
+test('v7: P2-1 KO slow-mo does not double-age hit-spark particles', () => {
+  const m = fightMatch({ p1x: 430, p2x: 490, seed: 7 });
+  m.p2.health = 6;
+  m.step(input({ light: true }), blank());
+  stepUntil(m, blank(), blank(), (s) => s.phase === 'koSlowmo', 30);
+  assert.equal(m.phase, 'koSlowmo', 'KO triggered slow-mo');
+  const burst = m.snapshot().particles;
+  assert.ok(burst.length > 0, 'KO hit-spark burst alive at slow-mo start');
+  const lives0 = burst.map((p) => p.life);
+  // One slow-mo frame: no particle may age by more than 1 frame. The old
+  // bug updated particles in step() AND again in stepKoSlowmo() (2 frames
+  // of aging per tick instead of slow-mo).
+  const s1 = m.step(blank(), blank());
+  assert.equal(s1.phase, 'koSlowmo');
+  assert.equal(s1.particles.length, burst.length, 'no particle expired on frame 1');
+  for (let i = 0; i < s1.particles.length; i++) {
+    const aged = lives0[i] - s1.particles[i].life;
+    assert.ok(aged <= 1, 'particle ' + i + ' aged ' + aged + ' frames in one tick (max 1)');
+  }
+  // Full slow-mo: particles advance only on slow-mo sub-ticks (every
+  // KO_SLOWMO_SCALE frames), so 18 frames age them exactly 18/3 = 6.
+  let snap = s1;
+  for (let i = 1; i < Engine.KO_SLOWMO_FRAMES; i++) snap = m.step(blank(), blank());
+  assert.equal(snap.phase, 'roundEnd', 'slow-mo completed after 18 frames');
+  const expectedAged = Engine.KO_SLOWMO_FRAMES / Engine.KO_SLOWMO_SCALE;
+  assert.equal(snap.particles.length, burst.length, 'sub-tick throttle keeps the burst alive');
+  for (let i = 0; i < snap.particles.length; i++) {
+    assert.equal(lives0[i] - snap.particles[i].life, expectedAged,
+      'particle ' + i + ' aged exactly ' + expectedAged + ' frames over the slow-mo');
+  }
+});
+
+test('v7: P2-2 post-grab throw tech credits only the defender who teched', () => {
+  // Pass 1: discover the grab-contact frame for a close-range P1 throw.
+  const probe = fightMatch({ p1x: 430, p2x: 470 });
+  probe.step(input({ throw: true }), blank());
+  let connectAt = -1;
+  for (let i = 1; i <= 12; i++) {
+    probe.step(blank(), blank());
+    if (probe.p1.grabHold > 0) { connectAt = i; break; }
+  }
+  assert.ok(connectAt > 0, 'throw connected and grab lock armed');
+  // Pass 2: replay with P2 pressing Throw 3 frames after contact (inside
+  // the post-grab tech lock, so the tech runs through stepGrabLock).
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  m.step(input({ throw: true }), blank());
+  let teched = false;
+  for (let i = 1; i <= connectAt + 3 + 10; i++) {
+    const s = m.step(blank(), i === connectAt + 3 ? input({ throw: true }) : blank());
+    if (s.events.some((e) => e.type === 'throwTech')) { teched = true; break; }
+  }
+  assert.ok(teched, 'P2 teched the post-grab throw');
+  assert.equal(m.stats.p2Techs, 1, 'defender credited with exactly 1 tech');
+  assert.equal(m.stats.p1Techs, 0, 'throw initiator NOT credited with a tech');
+});
+
+test('v7: P2-2 pre-contact throw tech credits only the responder', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  m.step(input({ throw: true }), blank()); // P1 initiates the throw
+  let teched = false;
+  for (let i = 1; i <= 10; i++) {
+    // P2 answers with Throw on frame 2, inside P1's startup (tech gap).
+    const s = m.step(blank(), i === 2 ? input({ throw: true }) : blank());
+    if (s.events.some((e) => e.type === 'throwTech')) { teched = true; break; }
+  }
+  assert.ok(teched, 'P2 teched P1 throw during startup');
+  assert.equal(m.stats.p2Techs, 1, 'responder credited with the tech');
+  assert.equal(m.stats.p1Techs, 0, 'throw initiator NOT credited with a tech');
+});
+
+test('v7: P2-2 same-frame throw clash credits both fighters', () => {
+  const m = fightMatch({ p1x: 430, p2x: 470 });
+  // Both press Throw on the exact same frame: a true simultaneous clash.
+  const s0 = m.step(input({ throw: true }), input({ throw: true }));
+  assert.ok(s0.events.some((e) => e.type === 'throwTech'), 'same-frame clash teched');
+  assert.equal(m.stats.p1Techs, 1, 'P1 credited on the simultaneous clash');
+  assert.equal(m.stats.p2Techs, 1, 'P2 credited on the simultaneous clash');
+});

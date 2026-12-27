@@ -125,13 +125,13 @@ No build step, no dependencies, no network:
 ## Develop
 
 ```sh
-npm test        # 321 deterministic unit tests (node --test tests/)
+npm test        # 325 deterministic unit tests (node --test tests/)
 npm run check   # syntax check all JS + static hygiene (0 external URLs, 0 em/en dashes, .nojekyll, LICENSE)
 npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge, frame data, modes, pause, replay, touch targets, overflow, console errors)
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v7.test.js` 52, `tests/v6.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13.
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v7.test.js` 56, `tests/v6.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 13.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run

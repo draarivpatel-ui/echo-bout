@@ -158,6 +158,7 @@
     this.grabHold = 0;          // attacker: frames left in the post-grab tech lock
     this.grabbed = false;       // defender: held inside a throw tech lock
     this.grabTimer = 0;         // defender: frames left to tech the grab
+    this.throwStartFrame = -1;  // frame the current/most recent throw started (P2-2 tech credit)
   }
 
   Fighter.prototype.reset = function (x, facing) {
@@ -175,6 +176,7 @@
     this.attacksThrown = 0;
     this.meter = 0;
     this.grabHold = 0; this.grabbed = false; this.grabTimer = 0;
+    this.throwStartFrame = -1;
   };
 
   Fighter.prototype.hurtbox = function () {
@@ -286,8 +288,11 @@
     this.phaseFrame++;
 
     // Particles animate every frame, even during hitstop, intro, and roundEnd,
-    // so impact visuals stay alive while fighter physics is frozen.
-    this.updateParticles();
+    // so impact visuals stay alive while fighter physics is frozen. During KO
+    // slow-mo they advance on slow-mo sub-ticks inside stepKoSlowmo instead
+    // (P2-1: they were previously updated here AND in stepKoSlowmo, aging KO
+    // hit-sparks at 2x speed instead of slow-mo).
+    if (this.phase !== 'koSlowmo') this.updateParticles();
 
     if (this.phase === 'intro') {
       // roundFrame deliberately NOT incremented during intro: the round
@@ -368,7 +373,11 @@
     if (this.koFlashFrames > 0) this.koFlashFrames--;
     this.settleFighterSlowmo(this.p1);
     this.settleFighterSlowmo(this.p2);
-    this.updateParticles();
+    // P2-1: particles advance only on slow-mo sub-ticks (every
+    // KO_SLOWMO_SCALE frames) so hit-sparks slow down with the physics
+    // instead of aging at double speed. Deterministic: a pure modulo on
+    // the slow-mo frame counter, zero Math.random.
+    if (this.koSlowmoFrames % KO_SLOWMO_SCALE === 0) this.updateParticles();
     if (this.koSlowmoFrames <= 0) {
       this.koSlowmoFrames = 0;
       var pending = this.pendingRoundEnd;
@@ -552,20 +561,30 @@
     f.moveFrame = 0;
     f.hitConnected = false;
     f.attacksThrown++;
+    if (moveKey === 'throw') f.throwStartFrame = this.frame; // P2-2: tech credit tracking
     this.emit('attack', { id: f.id, move: moveKey });
     if (moveKey === 'special') this.emit('special', { id: f.id });
     // Throw tech: if the opponent is already inside a throw that started
     // within the last THROW_TECH_WINDOW frames, both throws tech cleanly.
     if (moveKey === 'throw' && opp && opp.state === STATE.ATTACK &&
         opp.move === 'throw' && opp.moveFrame <= THROW_TECH_WINDOW) {
-      this.techThrows(f, opp, (f.x + opp.x) / 2, Math.max(f.y, opp.y) + 50);
+      // P2-2: f pressed Throw in response to opp's throw inside the tech
+      // gap, so f is the tech-er and the only one credited. Both fighters
+      // are credited only on a true same-frame throw clash (opp's throw
+      // also started on this exact frame); the throw initiator is never
+      // credited otherwise.
+      var techEr = opp.throwStartFrame === this.frame ? [f, opp] : [f];
+      this.techThrows(f, opp, (f.x + opp.x) / 2, Math.max(f.y, opp.y) + 50, techEr);
     }
     return true;
   };
 
   // Both fighters threw within the 6-frame tech gap: no damage, both
   // reset to neutral, pushed apart, small meter reward for both.
-  Match.prototype.techThrows = function (a, b, x, y) {
+  // P2-2: `techEr` lists the fighter(s) credited with the tech in the match
+  // stats: the responder who pressed Throw to escape, or both fighters on
+  // a true same-frame throw clash. The throw initiator is never credited.
+  Match.prototype.techThrows = function (a, b, x, y, techEr) {
     var pair = [a, b];
     for (var i = 0; i < pair.length; i++) {
       var f = pair[i];
@@ -593,9 +612,12 @@
     this.spawnParticles(x, y, 12, ['#39e6ff', '#ffffff', '#9fe8ff'], 2, 5, 12, 20);
     this.lastHit = { by: 0, move: 'throw', blocked: false, parried: false, tech: true, frame: this.frame, shakeDir: 0 };
     this.emit('throwTech', { a: a.id, b: b.id });
-    // v7: stats tracking (both fighters get tech credit)
-    if (a.id === 1) this.stats.p1Techs++; else this.stats.p2Techs++;
-    if (b.id === 1) this.stats.p1Techs++; else this.stats.p2Techs++;
+    // v7: stats tracking (P2-2: credit only the actual tech-er listed in
+    // `techEr`, never the throw initiator; missing list credits nobody).
+    var credited = techEr || [];
+    for (var j = 0; j < credited.length; j++) {
+      if (credited[j].id === 1) this.stats.p1Techs++; else this.stats.p2Techs++;
+    }
   };
 
   Match.prototype.resolvePush = function () {
@@ -768,7 +790,17 @@
     // Tech: the defender is also inside a throw started within the gap.
     if (defender.state === STATE.ATTACK && defender.move === 'throw' &&
         defender.moveFrame <= THROW_TECH_WINDOW) {
-      this.techThrows(attacker, defender, contactX, contactY);
+      // P2-2: credit the later throw press (the responder who teched);
+      // both fighters only on a true same-frame throw clash.
+      var techEr;
+      if (attacker.throwStartFrame === defender.throwStartFrame) {
+        techEr = [attacker, defender];
+      } else if (defender.throwStartFrame > attacker.throwStartFrame) {
+        techEr = [defender];
+      } else {
+        techEr = [attacker];
+      }
+      this.techThrows(attacker, defender, contactX, contactY, techEr);
       return;
     }
 
@@ -799,8 +831,12 @@
     var defender = attacker === this.p1 ? this.p2 : this.p1;
     var defInput = attacker === this.p1 ? in2 : in1;
     if (defender.grabTimer > 0 && defInput.throw) {
+      // P2-2: the defender pressed Throw inside the post-grab tech lock.
+      // The defender is the sole tech-er; the attacker initiated the throw
+      // that was teched and earns no tech credit.
       this.techThrows(attacker, defender,
-        (attacker.x + defender.x) / 2, Math.max(attacker.y, defender.y) + 50);
+        (attacker.x + defender.x) / 2, Math.max(attacker.y, defender.y) + 50,
+        [defender]);
       return;
     }
     if (defender.grabTimer > 0) defender.grabTimer--;
