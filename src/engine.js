@@ -1080,6 +1080,12 @@
   // --------------------------------------------------------------- echo recorder
   // Records one player's per-frame inputs + context during a round so the
   // Echo AI can be trained deterministically from the distribution.
+  // v11 (truthful reads): when the caller passes the engine's per-frame
+  // events, ONLY accepted moves are counted. A rejected input (for example
+  // an Echo Surge pressed with zero meter, swallowed by startAttack) never
+  // reaches the recorded profile, so the breakdown can never diagnose a
+  // habit the player never actually performed. Without events (legacy
+  // unit-test usage) raw inputs are assumed accepted.
   function RoundRecorder(playerId) {
     this.playerId = playerId;
     this.frames = [];       // {input, selfX, oppX, selfState, oppState, selfHealth, oppHealth}
@@ -1090,25 +1096,47 @@
     this.totalFrames = 0;
   }
 
-  RoundRecorder.prototype.record = function (input, self, opp) {
+  RoundRecorder.prototype.record = function (input, self, opp, events) {
     this.totalFrames++;
+    var accepted = null;
+    if (events) {
+      accepted = { light: false, heavy: false, throw: false, special: false, jump: false, dash: false };
+      for (var e = 0; e < events.length; e++) {
+        var ev = events[e];
+        if (ev.id !== this.playerId) continue;
+        if (ev.type === 'attack') accepted[ev.move] = true;
+        else if (ev.type === 'jump') accepted.jump = true;
+        else if (ev.type === 'dash') accepted.dash = true;
+      }
+    }
+    function btn(name) { return accepted ? !!accepted[name] : !!input[name]; }
+    // Jump and dash inputs are named up/dash on the input object but
+    // jump/dash on the engine events; map them explicitly.
+    var upAccepted = accepted ? !!accepted.jump : !!input.up;
+    var dashAccepted = accepted ? !!accepted.dash : !!input.dash;
+    // Crouch-block counts only when the down input was actually accepted
+    // (the fighter ends the frame crouched), never while stunned.
+    var downAccepted = accepted ? (!!input.down && self.state === STATE.CROUCH) : !!input.down;
+    var recInput = {
+      left: !!input.left, right: !!input.right,
+      up: upAccepted, down: downAccepted,
+      light: btn('light'), heavy: btn('heavy'), dash: dashAccepted,
+      throw: btn('throw'), special: btn('special')
+    };
     this.frames.push({
-      input: {
-        left: !!input.left, right: !!input.right, up: !!input.up, down: !!input.down,
-        light: !!input.light, heavy: !!input.heavy, dash: !!input.dash,
-        throw: !!input.throw, special: !!input.special
-      },
+      input: recInput,
       selfX: self.x, oppX: opp.x, selfY: self.y, oppY: opp.y,
       selfState: self.state, oppState: opp.state,
       range: Math.abs(opp.x - self.x)
     });
-    if (input.up) this.jumps++;
-    if (input.dash) this.dashes++;
-    if (input.down) this.blocks++;
-    if (input.light) this.attacks.push({ frame: this.totalFrames, move: 'light', range: Math.abs(opp.x - self.x), opponentState: opp.state });
-    if (input.heavy) this.attacks.push({ frame: this.totalFrames, move: 'heavy', range: Math.abs(opp.x - self.x), opponentState: opp.state });
-    if (input.throw) this.attacks.push({ frame: this.totalFrames, move: 'throw', range: Math.abs(opp.x - self.x), opponentState: opp.state });
-    if (input.special) this.attacks.push({ frame: this.totalFrames, move: 'special', range: Math.abs(opp.x - self.x), opponentState: opp.state });
+    if (recInput.up) this.jumps++;
+    if (recInput.dash) this.dashes++;
+    if (recInput.down) this.blocks++;
+    var range = Math.abs(opp.x - self.x);
+    if (recInput.light) this.attacks.push({ frame: this.totalFrames, move: 'light', range: range, opponentState: opp.state });
+    if (recInput.heavy) this.attacks.push({ frame: this.totalFrames, move: 'heavy', range: range, opponentState: opp.state });
+    if (recInput.throw) this.attacks.push({ frame: this.totalFrames, move: 'throw', range: range, opponentState: opp.state });
+    if (recInput.special) this.attacks.push({ frame: this.totalFrames, move: 'special', range: range, opponentState: opp.state });
   };
 
   return {

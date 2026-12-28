@@ -1,11 +1,11 @@
 'use strict';
 /* v10 tests: Post-Match Adaptation Breakdown & "Break the Mirror"
- * Counter-Habit Drill, 3-jam metadata parity, and SW echo-bout-v13.
+ * Counter-Habit Drill, 3-jam metadata parity, and SW echo-bout-v14.
  * Covers: adaptationBreakdown purity (top exploited move, ECHO READ!
  * count, adaptation shift across rounds, drill CTA), counterHabitDrill
  * presets for all 7 tracked habits, drill end-to-end vs EchoGhost,
  * jam name parity across index.html / package.json / app.js / README,
- * zero eyebrow above the title, SW v13 lifecycle preservation, app
+ * zero eyebrow above the title, SW v14 lifecycle preservation, app
  * wiring (zero innerHTML), card CSS contrast and touch targets, and the
  * v10.1 Echo Card vs match-end overlay overlap regression (CSS stacking
  * + JS hide-on-overlay).
@@ -286,11 +286,11 @@ test('v10: zero eyebrow or subtext above the title (h1 is first in the menu)', (
     'menu section opens directly with the h1 title');
 });
 
-// ============================================ v10: SW echo-bout-v13
-test('v10: sw.js cache is echo-bout-v13 and v12 is gone', () => {
+// ============================================ v10: SW echo-bout-v14
+test('v10: sw.js cache is echo-bout-v14 and v13 is gone', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v13'") !== -1, 'cache is echo-bout-v13');
-  assert.ok(sw.indexOf("'echo-bout-v12'") === -1, 'v12 cache name removed');
+  assert.ok(sw.indexOf("'echo-bout-v14'") !== -1, 'cache is echo-bout-v14');
+  assert.ok(sw.indexOf("'echo-bout-v13'") === -1, 'v13 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v11'") === -1, 'v11 cache name removed');
 });
 
@@ -389,7 +389,9 @@ test('v10: restart inside a drill relaunches the drill preset', () => {
   const app = read('src/app.js');
   const m = app.match(/App\.prototype\.restart\s*=\s*function\s*\(\)\s*\{([\s\S]*?)\n  \};/);
   assert.ok(m, 'restart body found');
-  assert.ok(/drillActive\s*&&\s*this\.counterDrill/.test(m[1]), 'restart checks drill state');
+  // v11: the running preset lives in activeDrill (counterDrill is consumed
+  // on drill start so stale presets cannot replay old shift percentages).
+  assert.ok(/drillActive\s*&&\s*this\.activeDrill/.test(m[1]), 'restart checks drill state');
   assert.ok(/this\.startCounterDrill\(\)/.test(m[1]), 'restart relaunches the drill');
 });
 

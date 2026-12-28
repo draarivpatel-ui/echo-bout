@@ -15,12 +15,14 @@
       <span id="hud-mode">Echo Bout</span>
       <span id="gauntlet-pips" class="hidden" aria-label="Gauntlet stage progress"><span id="gauntlet-stage-label">Stage 1/3</span><span id="gauntlet-pip-row"></span></span>
       <nav>
-        <button id="btn-boxes" type="button" class="hud-btn" title="Toggle hitbox overlay (B)">Hitboxes: ON</button>
+        <button id="btn-boxes" type="button" class="hud-btn" title="Toggle hitbox overlay (B)">Hitboxes: OFF</button>
         <button id="btn-replay" type="button" class="hud-btn" title="Replay / Restart (R)">Replay</button>
         <button id="btn-pause" type="button" class="hud-btn" title="Pause / Resume (P)">Pause</button>
         <button id="btn-mute" type="button" class="hud-btn" aria-pressed="false" title="Toggle sound (M)">Sound: ON</button>
         <button id="btn-onebutton" type="button" class="hud-btn" aria-pressed="false" title="Accessible 1-button + direction mode">1-Button Mode: OFF</button>
         <button id="btn-echo-card" type="button" class="hud-btn" aria-pressed="false" title="Toggle How Echo Learned You card">Echo Card: OFF</button>
+        <button id="btn-drill-retry" type="button" class="hud-btn hidden" title="Restart the counter-habit drill">Retry Drill</button>
+        <button id="btn-fullscreen" type="button" class="hud-btn" title="Toggle fullscreen">Fullscreen</button>
         <button id="btn-menu" type="button" class="hud-btn" title="Back to menu (Esc)">Menu</button>
       </nav>
     </header>
@@ -36,6 +38,7 @@
           <button type="button" class="tc-btn tc-right" data-action="right" aria-label="Move right">&#9654;</button>
         </div>
         <div id="touch-actions">
+          <button type="button" id="tc-one" class="tc-btn tc-action tc-one" data-action="one" aria-label="1-Button action: light, forward plus button heavy, down plus button dash">1</button>
           <button type="button" class="tc-btn tc-action" data-action="light" aria-label="Light strike">L</button>
           <button type="button" class="tc-btn tc-action" data-action="heavy" aria-label="Heavy strike">H</button>
           <button type="button" class="tc-btn tc-action" data-action="dash" aria-label="Dash parry">D</button>
@@ -54,8 +57,8 @@
       <section id="menu" class="screen">
         <h1>ECHO<span>BOUT</span></h1>
         <div class="menu-buttons">
+          <button id="btn-arcade" type="button" class="big">Echo Arcade<small>Repeat a move. Fight its counter.</small></button>
           <button id="btn-gauntlet" type="button" class="big">Arcade Gauntlet<small>3 stages: Rushdown, Iron Counter, Echo Boss</small></button>
-          <button id="btn-arcade" type="button" class="big">Echo Arcade<small>3 rounds, 3 arenas, the Echo adapts</small></button>
           <button id="btn-training" type="button" class="big">Training Lab<small>Hitboxes, frame data, slow-mo replay</small></button>
           <button id="btn-demo" type="button" class="big">Guided Judge Demo<small>1-click deterministic exhibition bout</small></button>
         </div>
@@ -76,9 +79,9 @@
             <tr><td>Mute / Unmute</td><td>M</td><td>-</td></tr>
             <tr><td>Menu</td><td>Esc</td><td>-</td></tr>
           </table>
-          <p>Accessible <strong>1-Button Mode</strong>: one button + direction. Button = light, forward+button = heavy, down+button = dash/parry, up = jump, hold back = standing guard, hold down = crouch-block. Toggle it any time from the HUD.</p>
+          <p>Accessible <strong>1-Button Mode</strong>: one button + direction. Button (touch <strong>1</strong>, or keyboard <strong>J</strong> / <strong>Z</strong> / <strong>Space</strong>) = light, forward+button = heavy, down+button = dash/parry, up = jump, hold back = standing guard, hold down = crouch-block. Toggle it any time from the HUD.</p>
         </details>
-        <p class="disclosure">AI-assisted entry, built with an AI pair-programmer. All game code original, zero external dependencies. Created for <strong>Forbidden Finds Jam 1: Fighting Games</strong>, the <strong>itch.io 2026 Annual Jam</strong>, and <strong>AI Browser Game Jam 6</strong>.</p>
+        <p class="disclosure">AI-assisted entry, built with Mistral Vibe, an AI pair-programmer by Mistral AI. All game code original, zero external dependencies. Created for <strong>Forbidden Finds Jam 1: Fighting Games</strong>, the <strong>itch.io 2026 Annual Jam</strong>, and <strong>AI Browser Game Jam 6</strong>.</p>
       </section>
 
       <section id="overlay" class="screen hidden">

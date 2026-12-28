@@ -207,9 +207,11 @@ test('app.js attachTouch writes into held/justPressed (same maps as keyboard)', 
   const m = appSrc.match(/InputManager\.prototype\.attachTouch\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
   assert.ok(m, 'attachTouch body found');
   const body = m[1];
-  assert.ok(/self\.held\[action\]\s*=\s*true/.test(body), 'sets held[action] = true on press');
-  assert.ok(/self\.justPressed\[action\]\s*=\s*true/.test(body), 'sets justPressed on edge');
-  assert.ok(/self\.held\[action\]\s*=\s*false/.test(body), 'clears held[action] on release');
+  // v11: presses route through effectiveAction (the action itself, or __one
+  // in 1-Button Mode); both write into the same held/justPressed maps.
+  assert.ok(/self\.held\[effectiveAction\]\s*=\s*true/.test(body), 'sets held[effectiveAction] = true on press');
+  assert.ok(/self\.justPressed\[effectiveAction\]\s*=\s*true/.test(body), 'sets justPressed on edge');
+  assert.ok(/self\.held\[effectiveAction\]\s*=\s*false/.test(body), 'clears held[effectiveAction] on release');
 });
 
 test('app.js attachTouch tracks per-button pointerId for multi-touch', () => {
@@ -290,10 +292,10 @@ test('sw.js cache pruning is scoped to echo-bout-* caches only', () => {
     'only deletes caches prefixed with echo-bout-');
 });
 
-test('sw.js cache version is bumped to v13', () => {
+test('sw.js cache version is bumped to v14', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v13'/.test(sw), 'cache name is echo-bout-v13');
-  assert.ok(!/'echo-bout-v12'/.test(sw), 'old v12 cache name gone');
+  assert.ok(/'echo-bout-v14'/.test(sw), 'cache name is echo-bout-v14');
+  assert.ok(!/'echo-bout-v13'/.test(sw), 'old v13 cache name gone');
   assert.ok(!/'echo-bout-v11'/.test(sw), 'old v11 cache name gone');
   assert.ok(!/'echo-bout-v9'/.test(sw), 'old v9 cache name gone');
   assert.ok(!/'echo-bout-v8'/.test(sw), 'old v8 cache name gone');

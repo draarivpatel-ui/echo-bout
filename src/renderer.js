@@ -71,6 +71,12 @@
     this.prevSnap = null;
     this.callouts = [];              // transient event callouts (2 HIT, PARRY!...)
     this.curWinner = 0;              // fighter id in victory pose, 0 = none
+    this.dpr = 1;                    // device pixel ratio, captured in resize()
+    // v11: persistent counter-habit drill goal {title, goal} + live progress
+    // text. Drawn every frame in screen space while a drill runs, so READY /
+    // FIGHT banners can never overwrite it. Cleared when the drill ends.
+    this.drillGoal = null;
+    this.drillProgress = '';
   }
 
   // Visual-only accommodation: when set, screen shake is suppressed and
@@ -112,8 +118,38 @@
   Renderer.prototype.resize = function () {
     var rect = this.canvas.getBoundingClientRect();
     var dpr = global.devicePixelRatio || 1;
+    this.dpr = dpr;
+    // v11: the buffer always follows the ACTUAL rendered canvas box (a
+    // ResizeObserver in app.js re-invokes this whenever the box changes,
+    // e.g. when the mobile touch row appears), so a stale buffer is never
+    // crammed into a smaller box.
     this.canvas.width = Math.max(1, Math.round(rect.width * dpr));
     this.canvas.height = Math.max(1, Math.round(rect.height * dpr));
+  };
+
+  // v11: advance paint-independent visual timers by ONE simulation tick.
+  // Banner durations and callout lifetimes are driven from here (called
+  // once per stepSimulation) instead of from draw(), so capture and
+  // reduced-motion timing is deterministic in simulation ticks, not paints.
+  Renderer.prototype.tickSim = function () {
+    if (this.banner && this.banner.frames > 0) this.banner.frames--;
+    var alive = [];
+    for (var i = 0; i < this.callouts.length; i++) {
+      var c = this.callouts[i];
+      c.frames--;
+      if (c.frames > 0) alive.push(c);
+    }
+    this.callouts = alive;
+  };
+
+  // v11: persistent drill goal state (see constructor).
+  Renderer.prototype.setDrillGoal = function (title, goal) {
+    this.drillGoal = { title: title || '', goal: goal || '' };
+  };
+
+  Renderer.prototype.clearDrillGoal = function () {
+    this.drillGoal = null;
+    this.drillProgress = '';
   };
 
   // World (960 wide) -> canvas transform. Ground line sits at 82% height.
@@ -178,6 +214,9 @@
       }
       // v9: ECHO READ! cyan telegraph pulse ring around the Echo Ghost.
       // Suppressed under reduced motion (static ring shown instead of pulse).
+      // v11: the ring stays in world space here; the read cue LABEL is drawn
+      // separately in screen space (drawEchoReadCue) so it stays readable
+      // CSS px even on a 320px-wide canvas.
       if (snap.echoReadFlashFrames > 0 && snap.echoReadKind) {
         this.drawEchoReadTelegraph(snap);
       }
@@ -191,11 +230,17 @@
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (snap) this.drawHud(snap, t);
+    // v11: screen-space overlays that must stay readable at any canvas size.
+    if (snap && snap.echoReadFlashFrames > 0 && snap.echoReadKind) {
+      this.drawEchoReadCue(snap, t);
+    }
     this.drawCallouts(t);
     if (this.banner && this.banner.frames > 0) {
       this.drawBanner(t);
-      this.banner.frames -= dtFrames || 1;
     }
+    // v11: the drill goal is drawn LAST so a READY/FIGHT/K.O. banner can
+    // never paint over it; the wrapped goal stays visible for the whole drill.
+    if (this.drillGoal) this.drawDrillGoal(t);
     ctx.restore();
   };
 
@@ -330,11 +375,12 @@
   };
 
   // v9: ECHO READ! cyan telegraph. A crisp expanding pulse ring around the
-  // Echo Ghost plus a high-contrast "ECHO READ: <KIND>" callout on a dark
-  // translucent strip. Driven entirely by snap.echoReadFlashFrames (counts
-  // down from Engine.ECHO_READ_FLASH_FRAMES) and snap.echoReadKind, so it is
-  // a pure deterministic function of the snapshot. Under reduced motion the
-  // ring is static (no expansion pulse) and the callout does not rise.
+  // Echo Ghost. Driven entirely by snap.echoReadFlashFrames (counts down
+  // from Engine.ECHO_READ_FLASH_FRAMES) and snap.echoReadKind, so it is a
+  // pure deterministic function of the snapshot. Under reduced motion the
+  // ring is static (no expansion pulse). v11: the "ECHO READ: <KIND>" label
+  // moved to drawEchoReadCue (screen space, readable CSS px on small
+  // canvases); this method draws the ring only, in world space.
   Renderer.prototype.drawEchoReadTelegraph = function (snap) {
     var ctx = this.ctx;
     var total = Engine.ECHO_READ_FLASH_FRAMES;
@@ -370,27 +416,132 @@
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+  };
 
-    // "ECHO READ: <KIND>" callout on a dark translucent strip above the ghost.
-    // Contrast: #39e6ff on rgba(12,16,26,0.92) measures ~10.4:1 (>= 7:1).
+  // v11: the one crisp screen-space read cue. Drawn with the identity
+  // transform above the Echo Ghost's head, with a font size derived from
+  // the device pixel ratio (minimum 12 CSS px), so the cue stays readable
+  // on a 320px-wide phone canvas where a world-scaled 20px label would
+  // shrink to about 7 CSS px. The cyan ring stays in world space (above).
+  Renderer.prototype.drawEchoReadCue = function (snap, t) {
+    var ctx = this.ctx;
+    var total = Engine.ECHO_READ_FLASH_FRAMES;
+    var remaining = snap.echoReadFlashFrames;
+    var ghost = snap.p2;
+    var h = ghost.crouching ? Engine.CROUCH_HEIGHT : Engine.STAND_HEIGHT;
+    if (ghost.airborne) h = Engine.STAND_HEIGHT - 8;
+    // World -> screen (device px): x * scale, groundY - (y + h) * scale.
+    var scale = t.scale;
+    var sx = ghost.x * scale;
+    var sy = t.groundY - (ghost.y + h) * scale;
+    var dpr = this.dpr || 1;
+    var fontSize = Math.max(12 * dpr, t.h * 0.026);
     var label = 'ECHO READ: ' + snap.echoReadKind;
-    var fontSize = Math.max(16, 20);
     ctx.font = '900 ' + fontSize + 'px system-ui, sans-serif';
     ctx.textAlign = 'center';
     var tw = ctx.measureText(label).width;
-    var stripY = cy - h * 0.5 - 34;
-    var rise = this.reducedMotion ? 0 : (1 - remaining / total) * -6;
+    var cx = Math.max(tw / 2 + 10, Math.min(t.w - tw / 2 - 10, sx));
+    var rise = this.reducedMotion ? 0 : (1 - remaining / total) * -6 * dpr;
+    var baseY = sy - 8 * dpr + rise;
     ctx.globalAlpha = Math.min(1, remaining / 8);
+    // Dark backing strip keeps >= 7:1 contrast on every arena.
     ctx.fillStyle = HUD_BACKING;
     ctx.beginPath();
-    ctx.roundRect(cx - tw / 2 - 12, stripY + rise - fontSize, tw + 24, fontSize + 8, 6);
+    ctx.roundRect(cx - tw / 2 - 10 * dpr, baseY - fontSize - 4 * dpr, tw + 20 * dpr, fontSize + 10 * dpr, 6 * dpr);
     ctx.fill();
     ctx.strokeStyle = '#39e6ff';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.5 * dpr;
     ctx.stroke();
     ctx.fillStyle = '#39e6ff';
-    ctx.fillText(label, cx, stripY + rise);
+    ctx.fillText(label, cx, baseY);
     ctx.globalAlpha = 1;
+  };
+
+  // v11: word-wrap helper for screen-space text (drill goal). Splits on
+  // spaces and measures with the CURRENT ctx font, so callers set the font
+  // first. Returns an array of lines that each fit within maxWidth.
+  Renderer.prototype.wrapText = function (text, maxWidth) {
+    var ctx = this.ctx;
+    var words = String(text || '').split(/\s+/).filter(function (w) { return w.length > 0; });
+    var lines = [];
+    var cur = '';
+    for (var i = 0; i < words.length; i++) {
+      var test = cur ? cur + ' ' + words[i] : words[i];
+      if (cur && ctx.measureText(test).width > maxWidth) {
+        lines.push(cur);
+        cur = words[i];
+      } else {
+        cur = test;
+      }
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  };
+
+  // v11: persistent counter-habit drill goal box. Drawn every frame in
+  // screen space just below the top HUD strip: the drill title, the wrapped
+  // goal (never cut off horizontally at any canvas width), and the live
+  // progress text (0/3 -> 3/3). Independent of the banner state, so READY /
+  // FIGHT banners can never overwrite it. Font sizes are dpr-aware with a
+  // CSS-px floor so the goal stays readable on 320/390/1280 canvases.
+  Renderer.prototype.drawDrillGoal = function (t) {
+    var ctx = this.ctx;
+    var g = this.drillGoal;
+    if (!g) return;
+    var dpr = this.dpr || 1;
+    var pad = Math.max(10 * dpr, t.w * 0.02);
+    var maxW = t.w - pad * 2;
+    var titleFont = Math.max(12 * dpr, t.h * 0.024);
+    var goalFont = Math.max(11 * dpr, t.h * 0.020);
+    var progFont = Math.max(12 * dpr, t.h * 0.022);
+    var lineGap = 4 * dpr;
+
+    ctx.font = '800 ' + titleFont + 'px system-ui, sans-serif';
+    var titleLines = this.wrapText(g.title, maxW - 16 * dpr);
+    ctx.font = '600 ' + goalFont + 'px system-ui, sans-serif';
+    var goalLines = this.wrapText(g.goal, maxW - 16 * dpr);
+    var progText = 'Progress: ' + (this.drillProgress || '0/3') +
+      (this.drillProgress === '3/3' ? ' - DRILL COMPLETE' : '');
+
+    var boxW = maxW;
+    var contentH = titleLines.length * (titleFont + lineGap) +
+      goalLines.length * (goalFont + lineGap) + (progFont + lineGap);
+    var boxH = contentH + 12 * dpr;
+    var x = pad;
+    // Placement: below the top HUD strip when possible, always fully on
+    // canvas (never cut off vertically either) on short iframes.
+    var minY = (this.hudStripBottom || 0) + 4 * dpr;
+    var y = t.h * 0.19;
+    if (y < minY) y = minY;
+    if (y + boxH > t.h - 4 * dpr) y = Math.max(4 * dpr, t.h - boxH - 4 * dpr);
+
+    ctx.globalAlpha = 0.94;
+    ctx.fillStyle = HUD_BACKING;
+    ctx.beginPath();
+    ctx.roundRect(x, y, boxW, boxH, 8 * dpr);
+    ctx.fill();
+    ctx.strokeStyle = '#ffd23e';
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    var ty = y + 8 * dpr + titleFont;
+    ctx.textAlign = 'center';
+    ctx.font = '800 ' + titleFont + 'px system-ui, sans-serif';
+    ctx.fillStyle = '#ffd23e';
+    for (var i = 0; i < titleLines.length; i++) {
+      ctx.fillText(titleLines[i], t.w / 2, ty, maxW - 16 * dpr);
+      ty += titleFont + lineGap;
+    }
+    ctx.font = '600 ' + goalFont + 'px system-ui, sans-serif';
+    ctx.fillStyle = '#eef2ff';
+    for (var j = 0; j < goalLines.length; j++) {
+      ctx.fillText(goalLines[j], t.w / 2, ty, maxW - 16 * dpr);
+      ty += goalFont + lineGap;
+    }
+    ctx.font = '800 ' + progFont + 'px system-ui, sans-serif';
+    ctx.fillStyle = '#39e6ff';
+    ctx.fillText(progText, t.w / 2, ty, maxW - 16 * dpr);
   };
 
   Renderer.prototype.drawSky = function (arena, t) {
@@ -835,6 +986,8 @@
     ctx.fillRect(0, 0, w, stripBottom);
     ctx.fillStyle = HUD_BORDER;
     ctx.fillRect(0, stripBottom - 1, w, 1);
+    // v11: remembered so the drill goal box can place itself below the strip.
+    this.hudStripBottom = stripBottom;
 
     function healthBar(x, health, meter, flip, label, color, ghost) {
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
@@ -964,14 +1117,13 @@
 
   // Event callouts (2 HIT, 3 HIT!, COUNTER!, PARRY!, THROW TECH!, ECHO SURGE!)
   // stack under the HUD strip, each on a dark backing pill for contrast.
+  // v11: lifetimes decrement in tickSim() (simulation ticks), not here, so
+  // callout timing is deterministic per sim tick rather than per paint.
   Renderer.prototype.drawCallouts = function (t) {
     var ctx = this.ctx;
-    var alive = [];
     for (var i = 0; i < this.callouts.length; i++) {
       var c = this.callouts[i];
-      c.frames--;
       if (c.frames <= 0) continue;
-      alive.push(c);
       var alpha = Math.min(1, c.frames / 12);
       var rise = this.reducedMotion ? 0 : (c.maxFrames - c.frames) * 0.4;
       var fontSize = Math.max(18, t.h * 0.038);
@@ -988,7 +1140,6 @@
       ctx.fillText(c.text, t.w / 2, y);
     }
     ctx.globalAlpha = 1;
-    this.callouts = alive;
   };
 
   Renderer.prototype.drawBanner = function (t) {

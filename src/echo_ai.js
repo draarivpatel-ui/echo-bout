@@ -142,10 +142,15 @@
   //   Line 2: top observed habit and the exact counter the Echo will use
   //   Line 3: counter-weights shifted for the next round (thresholds the
   //           EchoGhost policy checks against this profile)
+  // v11: `level` is the ACTIVE EchoGhost level (1..3). Displayed counter
+  // odds are computed from that level's real roll chances inside
+  // EchoGhost.prototype.step, so the card never promises 95%/85% when the
+  // active level rolls 55%. Defaults to level 1 (the most conservative).
   function pct(v) { return Math.round((v || 0) * 100) + '%'; }
 
-  function adaptationSummary(profile) {
+  function adaptationSummary(profile, level) {
     if (!profile) return ['No data yet', 'Fight a round to train the Echo', ''];
+    var lvl = (level == null ? 1 : Math.max(1, Math.min(3, level)));
 
     // Line 1: observed move mix + jump rate.
     var line1 = 'You: L ' + pct(profile.lightRatio) +
@@ -172,14 +177,15 @@
 
     // Line 3: exact counter-weights the EchoGhost policy will apply next round.
     // These mirror the thresholds inside EchoGhost.prototype.step so judges
-    // can see precisely which habits trigger which responses.
+    // can see precisely which habits trigger which responses. v11: every
+    // displayed odd is the ACTIVE level's real roll chance.
     var weights = [];
-    if ((profile.jumpRatio || 0) > 0.04) weights.push('anti-air+' + pct(Math.min(0.95, 0.35 + 0.2 * 3)));
-    if ((profile.dashJabRatio || 0) > 0.15) weights.push('dash-read+' + pct(Math.min(0.85, 0.3 + 0.25 * 3)));
-    if ((profile.throwRatio || 0) > 0.15) weights.push('throw-tech+' + pct(Math.min(0.95, 0.35 + 0.2 * 3)));
+    if ((profile.jumpRatio || 0) > 0.04) weights.push('anti-air+' + pct(Math.min(0.95, 0.35 + 0.2 * lvl)));
+    if ((profile.dashJabRatio || 0) > 0.15) weights.push('dash-read+' + pct(Math.min(0.85, 0.3 + 0.25 * lvl)));
+    if ((profile.throwRatio || 0) > 0.15) weights.push('throw-tech+' + pct(Math.min(0.95, 0.35 + 0.2 * lvl)));
     if ((profile.specialRatio || 0) > 0.08) weights.push('surge-block+' + pct(1));
     if ((profile.blockRatio || 0) > 0.25) weights.push('pressure+' + pct(Math.min(1, profile.blockRatio)));
-    if ((profile.attackCadence || 0) > 0.8) weights.push('whiff-punish+' + pct(Math.min(0.9, 0.25 + profile.attackCadence * 0.18 + 0.15 * 3)));
+    if ((profile.attackCadence || 0) > 0.8) weights.push('whiff-punish+' + pct(Math.min(0.9, 0.25 + profile.attackCadence * 0.18 + 0.15 * lvl)));
     var line3 = weights.length
       ? 'Echo shift: ' + weights.slice(0, 3).join(' · ')
       : 'Echo shift: no strong reads yet, sparring baseline';
@@ -190,6 +196,18 @@
   // ------------------------------------------------------------------ policies
   function blankInput() {
     return { left: false, right: false, up: false, down: false, light: false, heavy: false, dash: false, throw: false, special: false };
+  }
+
+  // v11: state-based actionability check (mirrors Fighter.prototype.canAct)
+  // that also works on plain snapshot objects in unit tests. An attempted
+  // read is signaled ONLY when the Echo can actually start the counter
+  // action this frame; an input swallowed by hitstun/attack recovery is
+  // never reported as a read.
+  function canActState(f) {
+    if (!f) return false;
+    var s = f.state;
+    return s === STATE.IDLE || s === STATE.WALK_F || s === STATE.WALK_B ||
+      s === STATE.CROUCH || s === STATE.JUMP;
   }
 
   // Round-1 sparring partner: balanced, deterministic, no training.
@@ -258,16 +276,32 @@
     this.lastOppMoveFrame = 0;
     this.antiAirArmed = false;
     // v9: set when this frame's input fires an adapted counter triggered by
-    // a learned habit weight. The app consumes it via consumePendingCounter()
+    // a learned habit weight. The app consumes it via consumePendingRead()
+    // (v11: kind + habit) or consumePendingCounter() (legacy: kind only)
     // and forwards it to the engine's tryEchoRead() for the ECHO READ! event.
     this.pendingCounter = null;
+    // v11: the tracked habit that triggered the pending counter (or null
+    // when the counter is driven by raw attack cadence, not a tracked habit).
+    this.pendingHabit = null;
   }
 
   // v9: return and clear the pending adapted-counter kind (if any).
   EchoGhost.prototype.consumePendingCounter = function () {
-    var c = this.pendingCounter;
+    var r = this.consumePendingRead();
+    return r ? r.kind : null;
+  };
+
+  // v11: return and clear the pending adapted-counter read as
+  // { kind, habit }. Signaled ONLY when the counter action actually starts
+  // (canActState guard inside step), so a swallowed input never produces a
+  // false ECHO READ. `habit` names the tracked habit behind the counter so
+  // the app can reserve "exploited" for counters that actually linked.
+  EchoGhost.prototype.consumePendingRead = function () {
+    if (!this.pendingCounter) { this.pendingHabit = null; return null; }
+    var read = { kind: this.pendingCounter, habit: this.pendingHabit || null };
     this.pendingCounter = null;
-    return c;
+    this.pendingHabit = null;
+    return read;
   };
 
   EchoGhost.prototype.step = function (self, opp) {
@@ -284,11 +318,13 @@
 
     // --- Habit punishment 1: jump-heavy players get anti-aired -------------
     // If the player jumps often, the Echo pre-arms an anti-air heavy.
+    // v11: signaled only when the Echo can actually start the heavy.
     if (p.jumpRatio > 0.04 && opp.airborne && dist < 130 && !opp.hitConnected) {
-      if (this.rng() < 0.35 + 0.2 * lvl) {
+      if (canActState(self) && this.rng() < 0.35 + 0.2 * lvl) {
         input.heavy = true;
         this.cooldown = 18;
         this.pendingCounter = 'ANTI-AIR';
+        this.pendingHabit = 'Jump-In';
         return input;
       }
     }
@@ -296,38 +332,49 @@
     // --- Habit punishment 2: dash-jab players get parried / blocked --------
     if (p.dashJabRatio > 0.15 && opp.state === STATE.DASH && dist < 120) {
       // Echo reads the dash and pre-blocks or parry-dashes.
-      if (this.rng() < 0.3 + 0.25 * lvl) {
+      if (canActState(self) && this.rng() < 0.3 + 0.25 * lvl) {
         input.dash = true; // parry stance meets the incoming jab
         this.pendingCounter = 'PARRY';
+        this.pendingHabit = 'Dash-Jab';
         return input;
       }
-      input.down = true;
-      this.blockHold = 10;
-      this.pendingCounter = 'GUARD';
-      return input;
+      if (canActState(self)) {
+        input.down = true;
+        this.blockHold = 10;
+        this.pendingCounter = 'GUARD';
+        this.pendingHabit = 'Dash-Jab';
+        return input;
+      }
     }
 
     // --- Habit punishment 2b: throw-spam players get teched or dashed away -
     // Throws whiff on dashing opponents, so the Echo either dashes out of
     // grab range or throws back to tech the grab cleanly.
     if ((p.throwRatio || 0) > 0.15 && opp.state === STATE.ATTACK && opp.move === 'throw' && dist < 80) {
-      if (this.rng() < 0.35 + 0.2 * lvl) {
-        input.throw = true; // tech attempt: both threw inside the gap
+      if (canActState(self)) {
+        if (this.rng() < 0.35 + 0.2 * lvl) {
+          input.throw = true; // tech attempt: both threw inside the gap
+          this.pendingCounter = 'THROW TECH';
+          this.pendingHabit = 'Throw-Spam';
+          return input;
+        }
+        input.dash = true; // dash carries the Echo out of grab range
         this.pendingCounter = 'THROW TECH';
+        this.pendingHabit = 'Throw-Spam';
         return input;
       }
-      input.dash = true; // dash carries the Echo out of grab range
-      this.pendingCounter = 'THROW TECH';
-      return input;
     }
 
     // --- Habit punishment 2c: surge-spam players get crouch-blocked --------
     // Echo Surge is a low strike: crouch-block stops it (chip only).
     if ((p.specialRatio || 0) > 0.08 && opp.state === STATE.ATTACK && opp.move === 'special') {
-      input.down = true;
-      this.blockHold = 10;
-      this.pendingCounter = 'GUARD';
-      return input;
+      if (canActState(self)) {
+        input.down = true;
+        this.blockHold = 10;
+        this.pendingCounter = 'GUARD';
+        this.pendingHabit = 'Surge-Spam';
+        return input;
+      }
     }
 
     // --- Habit punishment 3: predictable attack ranges ---------------------
@@ -337,25 +384,32 @@
     if (opp.state === STATE.ATTACK) {
       var m = MOVES[opp.move] || MOVES.light;
       var recovering = opp.moveFrame >= m.startup + m.active;
-      if (recovering && dist < m.reach + 40 && this.cooldown === 0) {
+      if (recovering && dist < m.reach + 40 && this.cooldown === 0 && canActState(self)) {
         // Whiff punish with the player's own least-used option.
         if (p.heavyRatio > p.lightRatio) input.light = true;
         else input.heavy = true;
         this.cooldown = 16;
         // v9: only flag as ECHO READ when the punish is driven by a learned
-        // high attack cadence (not baseline sparring behavior).
-        if ((p.attackCadence || 0) > 0.8) this.pendingCounter = 'PUNISH';
+        // high attack cadence (not baseline sparring behavior). v11: cadence
+        // is not one of the tracked habits, so habit stays null.
+        if ((p.attackCadence || 0) > 0.8) {
+          this.pendingCounter = 'PUNISH';
+          this.pendingHabit = null;
+        }
         return input;
       }
       if (!recovering && dist < m.reach + 20) {
         // Respect the strike: block chance scales with how predictable
         // the player's offense is (high attack cadence => read more).
         var readChance = Math.min(0.9, 0.25 + p.attackCadence * 0.18 + 0.15 * lvl);
-        if (this.rng() < readChance || this.blockHold > 0) {
+        if (canActState(self) && (this.rng() < readChance || this.blockHold > 0)) {
           input.down = true;
           this.blockHold = 8;
           // v9: flag ECHO READ when the block is driven by learned cadence.
-          if ((p.attackCadence || 0) > 0.8) this.pendingCounter = 'GUARD';
+          if ((p.attackCadence || 0) > 0.8) {
+            this.pendingCounter = 'GUARD';
+            this.pendingHabit = null;
+          }
           return input;
         }
       }
@@ -394,10 +448,11 @@
       else if ((self.meter || 0) >= Engine.SPECIAL_COST && r < 0.92) input.special = true;
     } else {
       // Close range: punish habits directly.
-      if (p.heavyRatio > 0.6 && r < 0.5) {
+      if (p.heavyRatio > 0.6 && r < 0.5 && canActState(self)) {
         input.down = true; // heavy-spammers get blocked, then punished
         this.blockHold = 6;
         this.pendingCounter = 'GUARD';
+        this.pendingHabit = 'Heavy-Spam';
       } else if (r < 0.32) input.light = true;
       else if (r < 0.5) input.heavy = true;
       else if (r < 0.62) input.throw = true;
@@ -417,11 +472,17 @@
   //   Line 1: exact measured combat stats (strikes, parries, throws/techs, surges)
   //   Line 2: top detected player habit + how the Echo adapted to punish it
   //   Line 3: round-by-round adaptation summary (how many times Echo shifted)
-  function postMatchBreakdown(stats, profile, wins, matchWinner) {
+  // v11: optional `linkedHabits` (array of habit names whose Echo counter
+  // actually linked a hit, block, tech or parry this match). When provided,
+  // the past-tense counter claim is reserved strictly for linked habits;
+  // an unlinked habit is reported as detected only. When omitted (callers
+  // without link telemetry) the profile-based estimate is kept.
+  function postMatchBreakdown(stats, profile, wins, matchWinner, linkedHabits) {
     if (!stats) return ['No match data', 'Fight a match to see the breakdown', ''];
 
     var s = stats;
     var p = profile || {};
+    var strict = Array.isArray(linkedHabits);
 
     // Line 1: exact measured combat stats from the engine.
     var line1 = 'Strikes ' + (s.p1Hits || 0) +
@@ -444,9 +505,30 @@
     ];
     habits.sort(function (a, b) { return b.ratio - a.ratio; });
     var top = habits[0];
-    var line2 = top && top.ratio > 0.05
-      ? 'Top habit: ' + top.name + ' ' + Math.round(top.ratio * 100) + '% -> ' + top.counter
-      : 'Top habit: Balanced ' + Math.round((p.aggression || 0) * 100) + '% -> Echo stayed reading';
+    var line2;
+    if (strict) {
+      // v11: claim the counter only for the top habit whose Echo counter
+      // actually LINKED this match; anything else is reported as detected
+      // only, never as exploited.
+      var linkedTop = null;
+      for (var hi = 0; hi < habits.length; hi++) {
+        if (linkedHabits.indexOf(habits[hi].name) !== -1 &&
+            (!linkedTop || habits[hi].ratio > linkedTop.ratio)) {
+          linkedTop = habits[hi];
+        }
+      }
+      if (linkedTop && linkedTop.ratio > 0.05) {
+        line2 = 'Top habit: ' + linkedTop.name + ' ' + Math.round(linkedTop.ratio * 100) + '% -> ' + linkedTop.counter;
+      } else if (top && top.ratio > 0.05) {
+        line2 = 'Top habit: ' + top.name + ' ' + Math.round(top.ratio * 100) + '% detected -> no Echo counter linked yet';
+      } else {
+        line2 = 'Top habit: Balanced ' + Math.round((p.aggression || 0) * 100) + '% -> Echo stayed reading';
+      }
+    } else {
+      line2 = top && top.ratio > 0.05
+        ? 'Top habit: ' + top.name + ' ' + Math.round(top.ratio * 100) + '% -> ' + top.counter
+        : 'Top habit: Balanced ' + Math.round((p.aggression || 0) * 100) + '% -> Echo stayed reading';
+    }
 
     // Line 3: match result + rounds played.
     var result = matchWinner === 1 ? 'You won' :
@@ -501,12 +583,29 @@ function topHabitInfo(profile) {
   return best;
 }
 
-// One-click "Train Counter-Habit" preset: launches Training Lab against an
-// Echo Ghost pre-loaded with the exact exploited pattern so the player
-// practices breaking their own habit. Returns null when no habit was
-// exploited (nothing to drill).
-function counterHabitDrill(profile, seed) {
-  var top = topHabitInfo(profile);
+// v11: top habit whose Echo counter actually LINKED this match (a hit,
+// block, tech or parry connected). `linkedHabits` is the array of habit
+// names collected from the app's read log. Returns null when no tracked
+// habit's counter connected, so "exploited" is reserved strictly for
+// linked counters. Pure function of (profile, linkedHabits).
+function topLinkedHabitInfo(profile, linkedHabits) {
+  if (!profile || !Array.isArray(linkedHabits)) return null;
+  var best = null;
+  for (var i = 0; i < HABIT_COUNTERS.length; i++) {
+    var h = HABIT_COUNTERS[i];
+    var ratio = profile[h.key] || 0;
+    if (ratio > h.threshold && linkedHabits.indexOf(h.name) !== -1 &&
+        (!best || ratio > best.ratio)) {
+      best = { name: h.name, ratio: ratio, counter: h.counter, drill: h.drill };
+    }
+  }
+  return best;
+}
+
+// Build a drill preset from a top-habit info object. Shared by
+// counterHabitDrill (profile-threshold mode) and adaptationBreakdown
+// (linked mode) so both produce identical preset shapes.
+function buildDrill(top, profile, seed) {
   if (!top) return null;
   return {
     habit: top.name,
@@ -520,19 +619,34 @@ function counterHabitDrill(profile, seed) {
   };
 }
 
+// One-click "Train Counter-Habit" preset: launches Training Lab against an
+// Echo Ghost pre-loaded with the exact exploited pattern so the player
+// practices breaking their own habit. Returns null when no habit was
+// exploited (nothing to drill).
+function counterHabitDrill(profile, seed) {
+  return buildDrill(topHabitInfo(profile), profile, seed);
+}
+
 // Crisp 4-line visual move-adaptation summary for the Match Complete overlay:
 //   line 1: the player's top exploited move + the Echo counter that punished it
 //   line 2: how many times the Echo AI triggered ECHO READ! this match
 //   line 3: the adaptation shift across rounds (top habit per recorded round)
 //   line 4: the counter-habit drill call-to-action (or baseline note)
 // Returns { lines: [l1, l2, l3, l4], drill: <counterHabitDrill preset|null> }.
-function adaptationBreakdown(stats, profile, roundProfiles, wins, matchWinner) {
+// v11: optional `linkedHabits` (array of habit names whose Echo counter
+// actually linked). When provided, line 1 and the drill CTA are reserved
+// strictly for linked counters; when omitted the profile-threshold estimate
+// is kept for callers without link telemetry.
+function adaptationBreakdown(stats, profile, roundProfiles, wins, matchWinner, linkedHabits) {
   var s = stats || {};
-  var top = topHabitInfo(profile);
+  var strict = Array.isArray(linkedHabits);
+  var top = strict ? topLinkedHabitInfo(profile, linkedHabits) : topHabitInfo(profile);
 
   var line1 = top
     ? 'Top exploited move: ' + top.name + ' ' + Math.round(top.ratio * 100) + '% -> ' + top.counter
-    : 'Top exploited move: none detected -> Echo stayed on sparring baseline';
+    : (strict
+      ? 'Top exploited move: none linked -> no Echo counter connected this match'
+      : 'Top exploited move: none detected -> Echo stayed on sparring baseline');
 
   var line2 = 'ECHO READ! triggered ' + (s.echoReads || 0) + ' time' +
     ((s.echoReads || 0) === 1 ? '' : 's') + ' this match';
@@ -554,14 +668,62 @@ function adaptationBreakdown(stats, profile, roundProfiles, wins, matchWinner) {
     line3 = 'Adaptation shift: ' + shiftParts.join(' -> ');
   }
 
-  var drill = counterHabitDrill(profile);
+  var drill = strict ? buildDrill(top, profile) : counterHabitDrill(profile);
   var line4 = drill
     ? 'Counter-habit drill ready: Train Counter-Habit launches Training Lab vs your ' +
       drill.habit + ' pattern (' + drill.ratioPct + '%)'
-    : 'Counter-habit drill: no strong habit exploited, sparring baseline preserved';
+    : (strict
+      ? 'Counter-habit drill: no counter linked yet, keep varying your patterns'
+      : 'Counter-habit drill: no strong habit exploited, sparring baseline preserved');
 
   return { lines: [line1, line2, line3, line4], drill: drill };
 }
+
+// --------------------------------------------- v11: scored counter-habit drill
+// DrillTracker turns "Train Counter-Habit" into a real scored test. The app
+// feeds it two things per simulation tick: noteRead(frame) when the Echo
+// actually starts an adapted counter action (an attempted read), and
+// notePlayerEvent(ev, frame) for engine events. A drill point is scored
+// only when the PLAYER lands a clean hit, a completed throw, or a parry
+// within DRILL_READ_WINDOW frames after the Echo's most recent attempted
+// read (for Dash-Jab: a delayed strike or throw after baiting the dash
+// response). Idling never earns progress: no read, no score. Pure
+// deterministic state machine; zero DOM, zero Math.random.
+var DRILL_NEEDED = 3;
+var DRILL_READ_WINDOW = 120; // frames after an attempted read in which a player counter scores
+
+function DrillTracker(drill) {
+  drill = drill || {};
+  this.habit = drill.habit || '';
+  this.goal = drill.goal || '';
+  this.title = drill.title || 'BREAK THE MIRROR';
+  this.needed = DRILL_NEEDED;
+  this.scored = 0;
+  this.complete = false;
+  this.lastReadFrame = -1;
+}
+
+// Record that the Echo started an adapted counter action this frame.
+DrillTracker.prototype.noteRead = function (frame) {
+  if (this.complete) return;
+  this.lastReadFrame = frame;
+};
+
+// Feed one engine event. Returns true when the event scored a drill point.
+DrillTracker.prototype.notePlayerEvent = function (ev, frame) {
+  if (this.complete || !ev) return false;
+  var offensive = (ev.type === 'hit' || ev.type === 'throw' || ev.type === 'parry') && ev.by === 1;
+  if (!offensive) return false;
+  if (this.lastReadFrame < 0 || (frame - this.lastReadFrame) > DRILL_READ_WINDOW) return false;
+  this.scored = Math.min(this.needed, this.scored + 1);
+  if (this.scored >= this.needed) this.complete = true;
+  return true;
+};
+
+// Live progress text, e.g. "0/3" -> "3/3".
+DrillTracker.prototype.progressText = function () {
+  return this.scored + '/' + this.needed;
+};
 
 // ------------------------------------------------------- guided demo director
   // Deterministic AI-vs-Echo exhibition: drives BOTH sides from scripts so a
@@ -809,7 +971,11 @@ function adaptationBreakdown(stats, profile, roundProfiles, wins, matchWinner) {
     GAUNTLET_ARENAS: GAUNTLET_ARENAS,
     HABIT_COUNTERS: HABIT_COUNTERS,
     topHabitInfo: topHabitInfo,
+    topLinkedHabitInfo: topLinkedHabitInfo,
     counterHabitDrill: counterHabitDrill,
-    adaptationBreakdown: adaptationBreakdown
+    adaptationBreakdown: adaptationBreakdown,
+    DrillTracker: DrillTracker,
+    DRILL_NEEDED: DRILL_NEEDED,
+    DRILL_READ_WINDOW: DRILL_READ_WINDOW
   };
 });

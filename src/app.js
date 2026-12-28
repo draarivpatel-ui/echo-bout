@@ -72,20 +72,29 @@
     target.addEventListener('keydown', function (e) {
       var active = typeof self.gameplayActive === 'function' ? self.gameplayActive() : false;
       if (shouldPreventScrollKey(e, active)) e.preventDefault();
-      if (e.repeat) { if (KEY_MAP[e.code]) e.preventDefault(); return; }
-      if (KEY_MAP[e.code]) {
+      if (e.repeat) {
+        if (KEY_MAP[e.code] || (self.oneButton && ONE_BUTTON_KEYS[e.code])) e.preventDefault();
+        return;
+      }
+      // v11: in 1-Button Mode the aliases (J / Z / Space / Enter) route
+      // through __one BEFORE the normal mapping, so J/Z no longer fall into
+      // KEY_MAP's light action and leave P1 idle.
+      if (self.oneButton && ONE_BUTTON_KEYS[e.code]) {
+        e.preventDefault();
+        if (!self.held.__one) self.justPressed.__one = true;
+        self.held.__one = true;
+      } else if (KEY_MAP[e.code]) {
         e.preventDefault();
         var action = KEY_MAP[e.code];
         if (!self.held[action]) self.justPressed[action] = true;
         self.held[action] = true;
-      } else if (self.oneButton && ONE_BUTTON_KEYS[e.code]) {
-        e.preventDefault();
-        if (!self.held.__one) self.justPressed.__one = true;
-        self.held.__one = true;
       }
     });
     target.addEventListener('keyup', function (e) {
-      if (KEY_MAP[e.code]) {
+      // v11: release mirrors the press routing, including __one.
+      if (self.oneButton && ONE_BUTTON_KEYS[e.code]) {
+        self.held.__one = false;
+      } else if (KEY_MAP[e.code]) {
         self.held[KEY_MAP[e.code]] = false;
       } else if (ONE_BUTTON_KEYS[e.code]) {
         self.held.__one = false;
@@ -100,26 +109,36 @@
   // tracks its own pointerId, so holding a direction while tapping attacks
   // works cleanly. Writes into the same held/justPressed maps as keyboard
   // and gamepad, so touch produces identical deterministic fighter input.
+  // v11: the clearly marked 1-button control (data-action="one") always
+  // routes through __one, and in 1-Button Mode every action button routes
+  // through __one BEFORE the normal mapping (directions stay directions),
+  // including release/cancel, so no touch button leaves P1 idle.
   InputManager.prototype.attachTouch = function (container) {
     var self = this;
+    // Action buttons that become the contextual __one button in 1-Button
+    // Mode. Defined inside attachTouch so source-extracting unit tests that
+    // eval this method standalone keep working.
+    var ONE_ROUTED = { light: true, heavy: true, dash: true, throw: true, special: true, one: true };
     var buttons = container.querySelectorAll('[data-action]');
     Array.prototype.forEach.call(buttons, function (btn) {
       var action = btn.getAttribute('data-action');
       var activePointer = null;
+      var effectiveAction = action;
 
       function press(e) {
         e.preventDefault();
         if (activePointer !== null) return; // already tracking a pointer
         activePointer = e.pointerId;
-        if (!self.held[action]) self.justPressed[action] = true;
-        self.held[action] = true;
+        effectiveAction = (action === 'one' || (self.oneButton && ONE_ROUTED[action])) ? '__one' : action;
+        if (!self.held[effectiveAction]) self.justPressed[effectiveAction] = true;
+        self.held[effectiveAction] = true;
         btn.classList.add('tc-active');
       }
 
       function release(e) {
         if (activePointer === null || e.pointerId !== activePointer) return;
         activePointer = null;
-        self.held[action] = false;
+        self.held[effectiveAction] = false;
         btn.classList.remove('tc-active');
       }
 
@@ -231,6 +250,11 @@
     this.adaptationLines = null; // v10: 4-line adaptation breakdown card lines
     this.counterDrill = null;    // v10: Train Counter-Habit preset (or null)
     this.drillActive = false;    // v10: true while a counter-habit drill runs
+    // v11: truthful reads + scored drill state
+    this.echoLevel = 1;          // v11: active EchoGhost level (drives displayed odds)
+    this.readLog = [];           // v11: attempted Echo reads {kind, habit, frame, linked}
+    this.drillTracker = null;    // v11: scored drill state machine (EchoAI.DrillTracker)
+    this.activeDrill = null;     // v11: running drill preset (Retry relaunches it)
     // v8: Arcade Gauntlet state (3-stage ladder)
     this.gauntletStage = 0;        // 0 = not in gauntlet, 1-3 = current stage
     this.gauntletResults = [];     // per-stage results: {stage, won, roundsWon, bestCombo}
@@ -272,6 +296,13 @@
   App.prototype.start = function () {
     var self = this;
     global.addEventListener('resize', function () { self.renderer.resize(); });
+    // v11: keep the canvas buffer synced to the ACTUAL rendered canvas box.
+    // A ResizeObserver catches box changes that fire no window resize event
+    // (the mobile touch row appearing, fullscreen toggles, iframe resizes).
+    if (typeof global.ResizeObserver === 'function') {
+      this._resizeObserver = new global.ResizeObserver(function () { self.renderer.resize(); });
+      this._resizeObserver.observe(this.canvas);
+    }
     this.renderer.resize();
     if (global.requestAnimationFrame) global.requestAnimationFrame(this._boundFrame);
     this.showMenu();
@@ -351,7 +382,10 @@
     this.roundProfiles = [];
     this.adaptationLines = null;
     this.counterDrill = null;
-    this.drillActive = false;
+    this.activeDrill = null;
+    this.readLog = [];
+    this.echoLevel = 1;
+    this.setDrillActive(false);
     this.gauntletStage = 0;
     this.gauntletResults = [];
     this.gauntletHabits = null;
@@ -389,7 +423,10 @@
     this.roundProfiles = [];
     this.adaptationLines = null;
     this.counterDrill = null;
-    this.drillActive = false;
+    this.activeDrill = null;
+    this.readLog = [];
+    this.echoLevel = 1;
+    this.setDrillActive(false);
     this.setEchoCardVisible(false);
     this.renderer.mode = 'arcade';
     this.renderer.setArena(0);
@@ -415,13 +452,17 @@
     this.roundProfiles = [];
     this.adaptationLines = null;
     this.counterDrill = null;
-    this.drillActive = false;
+    this.activeDrill = null;
+    this.readLog = [];
+    this.echoLevel = 1;
+    this.setDrillActive(false);
     this.setEchoCardVisible(false);
     this.match = new Engine.Match({ roundsToWin: 99, seed: 2000, reducedMotion: this.renderer.reducedMotion });
     this.matchSeed = 2000;
     this.ai = new EchoAI.SparringAI(31337);
     this.renderer.mode = 'training';
     this.renderer.showBoxes = true;
+    this.syncBoxesButton();
     this.renderer.setArena(1);
     this.renderer.echoProfileText = '';
     this.renderer.habitLockText = '';
@@ -453,7 +494,10 @@
     this.roundProfiles = [];
     this.adaptationLines = null;
     this.counterDrill = null;
-    this.drillActive = false;
+    this.activeDrill = null;
+    this.readLog = [];
+    this.echoLevel = 1;
+    this.setDrillActive(false);
     this.setEchoCardVisible(false);
     this.renderer.mode = 'arcade';
     this.renderer.setArena(0);
@@ -488,7 +532,10 @@
     this.roundProfiles = [];
     this.adaptationLines = null;
     this.counterDrill = null;
-    this.drillActive = false;
+    this.activeDrill = null;
+    this.readLog = [];
+    this.echoLevel = 1;
+    this.setDrillActive(false);
     this.setEchoCardVisible(false);
     this.hideMenu();
     this.startGauntletStage(1);
@@ -512,7 +559,10 @@
     this.roundProfiles = [];
     this.adaptationLines = null;
     this.counterDrill = null;
-    this.drillActive = false;
+    this.activeDrill = null;
+    this.readLog = [];
+    this.echoLevel = 1;
+    this.setDrillActive(false);
     this.setEchoCardVisible(false);
     this.renderer.habitLockText = '';
 
@@ -532,6 +582,7 @@
       };
       this.ai = new EchoAI.EchoGhost(profile, { level: 3, seed: 3003 });
       this.echoProfile = profile;
+      this.echoLevel = 3;
       this.echoDisplay = EchoAI.profileToDisplay(profile);
     }
 
@@ -795,9 +846,9 @@
     if (EchoAudio) EchoAudio.click();
     if (this.mode === 'arcade') this.startArcade();
     else if (this.mode === 'training') {
-      // v10: restarting inside a counter-habit drill relaunches the drill
+      // v10/v11: restarting inside a counter-habit drill relaunches the drill
       // preset (same exploited pattern), not the generic Training Lab.
-      if (this.drillActive && this.counterDrill) this.startCounterDrill();
+      if (this.drillActive && this.activeDrill) this.startCounterDrill();
       else this.startTraining();
     }
     else if (this.mode === 'demo') this.startDemo();
@@ -824,8 +875,16 @@
     // Attract mode: live AI-vs-AI skirmish behind the title overlay.
     // Deliberately no playEventSounds on this path: zero audio until the
     // player starts a match (browser autoplay policy also gates AudioContext).
+    // v11: attract-mode ticks also advance paint-independent timers so a
+    // banner's lifetime is always measured in simulation ticks.
+    if (this.mode === 'menu') this.renderer.tickSim();
     if (this.mode === 'menu') return this.stepAttract(1);
     if (!this.match || this.appState === 'menu' || this.paused) return;
+
+    // v11: drive banner/callout lifetimes from simulation ticks (one tick
+    // per stepSimulation), never from paint counts, so capture and
+    // reduced-motion timing is deterministic.
+    this.renderer.tickSim();
 
     if (this.appState === 'replay') {
       this.stepReplay();
@@ -855,15 +914,57 @@
     var prevP1State = this.match.p1.state;
     var prevP2State = this.match.p2.state;
     this.match.step(inputs[0], inputs[1]);
-    // v9: if the Echo AI fired an adapted counter this frame (triggered by a
-    // learned habit weight), forward it to the engine's ECHO READ! event.
-    // The engine's deterministic cooldown gates firing; stats.echoReads
+    // v9/v11: if the Echo AI started an adapted counter this frame (triggered
+    // by a learned habit weight), forward it to the engine's ECHO READ! event
+    // and log the attempted read. v11: consumePendingRead returns
+    // { kind, habit } and is signaled ONLY when the counter action actually
+    // starts (a swallowed input never produces a false read). The engine's
+    // deterministic cooldown gates the ECHO READ! event itself; stats.echoReads
     // increments only when tryEchoRead actually fires.
-    if (this.ai && typeof this.ai.consumePendingCounter === 'function') {
-      var counterKind = this.ai.consumePendingCounter();
-      if (counterKind) this.match.tryEchoRead(counterKind);
+    var pendingRead = null;
+    if (this.ai && typeof this.ai.consumePendingRead === 'function') {
+      pendingRead = this.ai.consumePendingRead();
+    } else if (this.ai && typeof this.ai.consumePendingCounter === 'function') {
+      var legacyKind = this.ai.consumePendingCounter();
+      if (legacyKind) pendingRead = { kind: legacyKind, habit: null };
+    }
+    if (pendingRead) {
+      this.match.tryEchoRead(pendingRead.kind);
+      this.readLog.push({
+        kind: pendingRead.kind, habit: pendingRead.habit,
+        frame: this.match.frame, linked: false
+      });
+      if (this.readLog.length > 200) this.readLog.shift();
+      if (this.drillActive && this.drillTracker) this.drillTracker.noteRead(this.match.frame);
     }
     this.snap = this.match.snapshot();
+
+    // v11: link Echo counter events (blocks, parries, techs, clean hits by
+    // P2) to the attempted reads they complete, so "exploited" in the
+    // breakdown is reserved strictly for counters that actually linked.
+    for (var li = 0; li < this.snap.events.length; li++) {
+      this.linkReadEvent(this.snap.events[li]);
+    }
+
+    // v11: scored counter-habit drill. A point is scored only when the
+    // player lands a clean hit, completed throw, or parry within the read
+    // window after the Echo's most recent attempted read. Idling never
+    // earns progress.
+    if (this.drillActive && this.drillTracker) {
+      for (var di = 0; di < this.snap.events.length; di++) {
+        if (this.drillTracker.notePlayerEvent(this.snap.events[di], this.match.frame)) {
+          this.renderer.drillProgress = this.drillTracker.progressText();
+          if (this.drillTracker.complete) {
+            this.renderer.setBanner('DRILL COMPLETE', 'You broke the mirror pattern', 120);
+            this.announce('Drill complete. You landed 3 counters against the ' +
+              this.drillTracker.habit + ' read.');
+            if (EchoAudio) EchoAudio.bell();
+          } else {
+            this.announce('Drill progress ' + this.drillTracker.progressText() + '.');
+          }
+        }
+      }
+    }
 
     // Track peak P1 combo live during gauntlet stages (comboCount resets on drop).
     if (this.mode === 'gauntlet' && this.snap && this.snap.p1) {
@@ -876,8 +977,10 @@
     if (EchoAudio) this.playEventSounds();
 
     // record the human/scripted player's habits during live fight frames
+    // v11: pass the engine's per-frame events so ONLY accepted moves are
+    // recorded (a zero-meter Echo Surge input is swallowed and never counted).
     if (this.match.phase === 'fight' && this.recorder) {
-      this.recorder.record(inputs[0], this.match.p1, this.match.p2);
+      this.recorder.record(inputs[0], this.match.p1, this.match.p2, this.snap.events);
     }
 
     // training replay buffer (ring of snapshots)
@@ -916,6 +1019,9 @@
       if (ev.type === 'fight') this.renderer.setBanner('FIGHT', '', 50);
       else if (ev.type === 'ready') this.renderer.setBanner('READY', '', 45);
       else if (ev.type === 'ko') this.renderer.setBanner('K.O.', '', 90);
+      // v11: auto-collapse the Echo Card when combat resumes so it never
+      // covers the clock, round pips, or combat calls.
+      if (ev.type === 'fight') this.setEchoCardVisible(false);
     }
 
     // on-canvas event callouts: combo milestones, COUNTER!, PARRY!,
@@ -932,11 +1038,11 @@
         this.renderer.addCallout('THROW TECH!', '#9fe8ff', 60);
       } else if (cev.type === 'special') {
         this.renderer.addCallout('ECHO SURGE!', '#39e6ff', 55);
-      } else if (cev.type === 'echoRead') {
-        // v9: ECHO READ! callout. The renderer also draws the cyan pulse ring
-        // around the Echo Ghost via snap.echoReadFlashFrames.
-        this.renderer.addCallout('ECHO READ: ' + cev.kind, '#39e6ff', 55);
       }
+      // v11: the echoRead callout was removed here on purpose. The single
+      // crisp screen-space read cue is drawn by the renderer above the Echo
+      // Ghost (drawEchoReadCue) alongside the cyan ring, so there is exactly
+      // one read cue and it stays readable CSS px on small canvases.
     }
 
     // screen-reader announcements for round flow events (aria-live region)
@@ -1021,10 +1127,12 @@
   };
 
   // v6: refresh the "How Echo Learned You" card from the current profile.
-  // Pure DOM text update; never touches the simulation.
+  // Pure DOM text update; never touches the simulation. v11: displayed
+  // counter odds are computed from the ACTIVE Echo level (this.echoLevel),
+  // so the card never promises odds the active level does not roll.
   App.prototype.updateEchoCard = function () {
     if (!this.echoProfile) { this.echoCardLines = null; return; }
-    this.echoCardLines = EchoAI.adaptationSummary(this.echoProfile);
+    this.echoCardLines = EchoAI.adaptationSummary(this.echoProfile, this.echoLevel);
     var ids = ['echo-card-line1', 'echo-card-line2', 'echo-card-line3'];
     for (var i = 0; i < ids.length; i++) {
       var el = document.getElementById(ids[i]);
@@ -1035,6 +1143,11 @@
   // v7: refresh the Post-Match Habit & Counter Breakdown card from the
   // engine's measured stats and the Echo profile. Pure DOM text update
   // using textContent only (zero innerHTML), zero em/en dashes.
+  // v11: passes the linked-habit list so past-tense counter claims are
+  // reserved strictly for counters that actually linked. Duplicate
+  // breakdown lines are combined into the Adaptation Breakdown card: this
+  // card keeps only the unique measured-stats line (line1); the top-habit
+  // and result lines it used to repeat are cleared.
   App.prototype.updatePostMatchCard = function () {
     if (!this.match) { this.postMatchLines = null; return; }
     var snap = this.match.snapshot();
@@ -1042,12 +1155,15 @@
       snap.stats,
       this.echoProfile,
       snap.wins,
-      snap.matchWinner
+      snap.matchWinner,
+      this.exploitedHabits()
     );
     var ids = ['post-match-line1', 'post-match-line2', 'post-match-line3'];
     for (var i = 0; i < ids.length; i++) {
       var el = document.getElementById(ids[i]);
-      if (el) el.textContent = this.postMatchLines[i] || '';
+      // v11: only line1 (measured stats) is displayed; lines 2-3 duplicated
+      // the Adaptation Breakdown card and the overlay title/sub.
+      if (el) el.textContent = i === 0 ? (this.postMatchLines[i] || '') : '';
     }
   };
 
@@ -1075,10 +1191,17 @@
   // carrying the player's own top-habit profile, so the player practices
   // breaking the habit the mirror just punished. Deterministic seed, zero
   // innerHTML, screen-reader announced.
+  // v11: the drill is a real scored test. Previous match history is cleared
+  // on start (idling never earns progress or replays old shift percentages),
+  // a persistent wrapped goal with live 0/3 -> 3/3 progress is drawn every
+  // frame (READY/FIGHT banners can never overwrite it), and the HUD Retry
+  // Drill button relaunches the same preset via this.activeDrill.
   App.prototype.startCounterDrill = function () {
-    var drill = this.counterDrill;
+    var drill = this.counterDrill || this.activeDrill;
     if (!drill || !drill.profile) return;
     if (EchoAudio) EchoAudio.click();
+    this.activeDrill = drill;
+    this.counterDrill = null;
     this.mode = 'training';
     this.appState = 'playing';
     this.paused = false;
@@ -1089,25 +1212,37 @@
     this.postMatchLines = null;
     this.habitLockText = '';
     this.setEchoCardVisible(false);
-    this.drillActive = true;
+    // v11: clear previous match history so idling for rounds never earns
+    // drill progress or replays old shift percentages.
+    this.roundProfiles = [];
+    this.adaptationLines = null;
+    this.readLog = [];
+    this.drillTracker = new EchoAI.DrillTracker(drill);
+    this.setDrillActive(true);
     this.match = new Engine.Match({ roundsToWin: 99, seed: drill.seed, reducedMotion: this.renderer.reducedMotion });
     this.matchSeed = drill.seed;
     // The drill opponent is the mirror itself: an Echo Ghost pre-loaded with
     // the exact profile that exploited the player in the finished match.
     this.ai = new EchoAI.EchoGhost(drill.profile, { level: drill.level, seed: drill.seed });
     this.echoProfile = drill.profile;
+    this.echoLevel = drill.level;
     this.echoDisplay = EchoAI.profileToDisplay(drill.profile);
     this.recorder = new Engine.RoundRecorder(1);
     this.renderer.mode = 'training';
     this.renderer.showBoxes = true;
+    this.syncBoxesButton();
     this.renderer.setArena(1);
     this.renderer.echoProfileText = this.echoDisplay;
     this.updateHabitLock();
-    this.renderer.setBanner(drill.title, drill.goal, 140);
+    // v11: persistent wrapped drill goal (title + goal + live progress)
+    // drawn every frame in screen space; banners can never overwrite it.
+    this.renderer.setDrillGoal(drill.title, drill.goal);
+    this.renderer.drillProgress = this.drillTracker.progressText();
     this.replayBuffer = [];
     this.hideMenu();
     this.snap = this.match.snapshot();
-    this.announce('Counter-habit drill started. ' + drill.title + '. Goal: ' + drill.goal);
+    this.announce('Counter-habit drill started. ' + drill.title + '. Goal: ' + drill.goal +
+      '. Land 3 counters after baiting the Echo read to complete it.');
     if (EchoAudio) EchoAudio.bell();
   };
 
@@ -1210,6 +1345,64 @@
     }
   };
 
+  // v11: single writer for drill-active UI state. Shows/hides the HUD Retry
+  // Drill button and clears the renderer's persistent drill goal when the
+  // drill ends, so the goal can never linger into normal play.
+  App.prototype.setDrillActive = function (on) {
+    this.drillActive = !!on;
+    var btn = document.getElementById('btn-drill-retry');
+    if (btn) btn.classList.toggle('hidden', !this.drillActive);
+    if (!this.drillActive) {
+      this.drillTracker = null;
+      if (this.renderer) this.renderer.clearDrillGoal();
+    }
+  };
+
+  // v11: sync the Hitboxes button label with the renderer's real state so a
+  // cold start reads OFF (hitboxes start off) and Training Lab reads ON.
+  App.prototype.syncBoxesButton = function () {
+    var b = document.getElementById('btn-boxes');
+    if (b) b.textContent = 'Hitboxes: ' + (this.renderer.showBoxes ? 'ON' : 'OFF');
+  };
+
+  // v11: unique tracked-habit names whose Echo counter actually LINKED this
+  // match (a hit, block, tech or parry connected within the read window).
+  // "Exploited" claims in the breakdown are reserved strictly for these.
+  App.prototype.exploitedHabits = function () {
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < this.readLog.length; i++) {
+      var r = this.readLog[i];
+      if (r.linked && r.habit && !seen[r.habit]) {
+        seen[r.habit] = true;
+        out.push(r.habit);
+      }
+    }
+    return out;
+  };
+
+  // v11: mark the most recent unlinked attempted read of a matching kind as
+  // linked when an Echo counter event connects (block on P2, parry by P2,
+  // throw tech, or a clean hit by P2) within the link window.
+  App.prototype.linkReadEvent = function (ev) {
+    var kind = null;
+    if (ev.type === 'block' && ev.on === 2) kind = 'GUARD';
+    else if (ev.type === 'parry' && ev.by === 2) kind = 'PARRY';
+    else if (ev.type === 'throwTech') kind = 'THROW TECH';
+    else if (ev.type === 'hit' && ev.by === 2) kind = 'HIT';
+    if (!kind) return;
+    var frame = this.match ? this.match.frame : 0;
+    for (var i = this.readLog.length - 1; i >= 0; i--) {
+      var r = this.readLog[i];
+      if (r.linked) continue;
+      if (frame - r.frame > 60) break; // outside the link window
+      var match = kind === 'HIT'
+        ? (r.kind === 'ANTI-AIR' || r.kind === 'PUNISH')
+        : r.kind === kind;
+      if (match) { r.linked = true; return; }
+    }
+  };
+
   App.prototype.onRoundEnd = function () {
     // Train the Reactive Echo Ghost from this round's recorded habits.
     if (this.recorder && this.recorder.totalFrames > 0) {
@@ -1218,6 +1411,9 @@
       // v10: record this round's profile so the match-end adaptation
       // breakdown can show the shift across rounds.
       this.roundProfiles.push(this.echoProfile);
+      // v11: the next opponent's level is min(3, round just ended); the
+      // card's displayed counter odds must come from that active level.
+      this.echoLevel = Math.min(3, this.match.round);
       this.updateEchoCard();
       this.updateHabitLock();
       // Auto-show the card on round end so judges see the adaptation.
@@ -1251,6 +1447,7 @@
     var nextRound = this.match.round + 1;
     this.match.nextRound();
     var level = Math.min(3, nextRound - 1);
+    this.echoLevel = this.echoProfile ? level : 1;
     if (this.echoProfile) {
       this.ai = new EchoAI.EchoGhost(this.echoProfile, { level: level, seed: 4242 + nextRound * 101 });
     } else {
@@ -1270,6 +1467,14 @@
 
   App.prototype.onMatchEnd = function () {
     this.appState = 'matchEnd';
+    // v11: append the FINAL round's profile separately. The profile that
+    // trained the last opponent (this.echoProfile) is left untouched; the
+    // final round's own recorded habits join roundProfiles so the adaptation
+    // shift shows every round (R1 -> R2 -> R3), not only R1 and R2.
+    if (this.recorder && this.recorder.totalFrames > 0 &&
+        this.roundProfiles.length < this.match.round) {
+      this.roundProfiles.push(EchoAI.analyzeHabits(this.recorder));
+    }
     // v10.1: the floating Echo Card stays hidden while the match-end overlay
     // is open (syncEchoCardDom runs after the overlay opens below) so it can
     // never obscure the Post-Match Adaptation Breakdown card's first line.
@@ -1277,13 +1482,16 @@
     this.updatePostMatchCard();
     // v10: populate the Post-Match Adaptation Breakdown card + counter-habit
     // drill preset from the measured stats and per-round profiles.
+    // v11: linked habits only, so "exploited" is reserved for counters that
+    // actually connected (hit, block, tech or parry).
     var msnap = this.match.snapshot();
     var breakdown = EchoAI.adaptationBreakdown(
       msnap.stats,
       this.echoProfile,
       this.roundProfiles,
       msnap.wins,
-      msnap.matchWinner
+      msnap.matchWinner,
+      this.exploitedHabits()
     );
     this.adaptationLines = breakdown.lines;
     this.counterDrill = breakdown.drill;
@@ -1297,8 +1505,10 @@
     if (this.ui.overlay) {
       this.ui.overlay.classList.remove('hidden');
       if (this.ui.overlayTitle) this.ui.overlayTitle.textContent = text;
+      // v11: the sub line keeps only the final score; the profile display
+      // and result it used to repeat are already on the title and cards.
       if (this.ui.overlaySub) this.ui.overlaySub.textContent =
-        (this.echoDisplay ? this.echoDisplay + ': ' : '') + 'Final: ' + this.match.wins[1] + ' - ' + this.match.wins[2];
+        'Final: ' + this.match.wins[1] + ' - ' + this.match.wins[2];
     }
     // v10.1: overlay is open now; force the floating Echo Card hidden so it
     // cannot overlap the Adaptation Breakdown card.
@@ -1444,6 +1654,51 @@
       getRoundProfiles: function () { return self.roundProfiles.slice(); },
       isDrillActive: function () { return self.drillActive; },
       startCounterDrill: function () { self.startCounterDrill(); },
+      // v11: truthful reads + scored drill hooks
+      getEchoLevel: function () { return self.echoLevel; },
+      getReadLog: function () { return self.readLog.slice(); },
+      getExploitedHabits: function () { return self.exploitedHabits(); },
+      getDrillState: function () {
+        var t = self.drillTracker;
+        return {
+          active: self.drillActive,
+          scored: t ? t.scored : 0,
+          needed: t ? t.needed : 0,
+          complete: t ? t.complete : false,
+          progress: t ? t.progressText() : '',
+          habit: t ? t.habit : '',
+          goal: self.renderer.drillGoal ? self.renderer.drillGoal.goal : '',
+          title: self.renderer.drillGoal ? self.renderer.drillGoal.title : ''
+        };
+      },
+      // v11: force-start a drill from an arbitrary profile (browser tests).
+      debugStartDrill: function (profile) {
+        self.counterDrill = EchoAI.counterHabitDrill(profile);
+        self.startCounterDrill();
+      },
+      // v11: recorder telemetry (accepted moves only) for browser tests.
+      getRecorderSummary: function () {
+        if (!self.recorder) return null;
+        var specials = 0;
+        for (var i = 0; i < self.recorder.attacks.length; i++) {
+          if (self.recorder.attacks[i].move === 'special') specials++;
+        }
+        return {
+          totalFrames: self.recorder.totalFrames,
+          attacks: self.recorder.attacks.length,
+          specials: specials,
+          jumps: self.recorder.jumps,
+          dashes: self.recorder.dashes,
+          blocks: self.recorder.blocks
+        };
+      },
+      // v11: show the match-end overlay with arbitrary content (layout tests).
+      debugShowOverlay: function (title, sub) {
+        if (self.ui.overlay) self.ui.overlay.classList.remove('hidden');
+        if (self.ui.overlayTitle) self.ui.overlayTitle.textContent = title || 'RESULT';
+        if (self.ui.overlaySub) self.ui.overlaySub.textContent = sub || '';
+      },
+      debugSetBanner: function (text, sub, frames) { self.renderer.setBanner(text, sub, frames); },
       // v9: ECHO READ! hooks
       getEchoReads: function () {
         return self.match ? self.match.stats.echoReads : 0;
@@ -1517,6 +1772,7 @@
           showBoxes: self.renderer.showBoxes,
           echoText: self.renderer.echoProfileText,
           banner: self.renderer.banner ? self.renderer.banner.text : null,
+          bannerFrames: self.renderer.banner ? self.renderer.banner.frames : 0,
           reducedMotion: self.renderer.reducedMotion,
           shakeFrames: self.renderer.shakeFrames
         };
@@ -1585,6 +1841,9 @@
     };
     var app = new App(canvas, ui);
     app.installTestHooks();
+    // v11: cold-start label sync so the Hitboxes button reads OFF (hitboxes
+    // start off) instead of the stale hardcoded ON.
+    app.syncBoxesButton();
 
     // Multi-touch virtual controls (visible only on coarse-pointer/narrow
     // viewports via CSS media query; hidden on menu screens by app state).
@@ -1617,8 +1876,7 @@
     });
     on('btn-boxes', function () {
       app.renderer.showBoxes = !app.renderer.showBoxes;
-      var b = byId('btn-boxes');
-      if (b) b.textContent = 'Hitboxes: ' + (app.renderer.showBoxes ? 'ON' : 'OFF');
+      app.syncBoxesButton();
       if (EchoAudio) EchoAudio.click();
     });
     on('btn-replay', function () { app.handleReplayButton(); });
@@ -1644,8 +1902,35 @@
         b.textContent = '1-Button Mode: ' + (app.input.oneButton ? 'ON' : 'OFF');
         b.setAttribute('aria-pressed', String(app.input.oneButton));
       }
+      // v11: reveal the clearly marked 1-button touch control while the mode
+      // is on (CSS keys off the .one-on class on #touch-controls).
+      var tc = byId('touch-controls');
+      if (tc) tc.classList.toggle('one-on', app.input.oneButton);
       if (EchoAudio) EchoAudio.click();
     });
+    // v11: Retry Drill relaunches the running counter-habit drill preset.
+    on('btn-drill-retry', function () {
+      if (EchoAudio) EchoAudio.click();
+      app.startCounterDrill();
+    });
+    // v11: fullscreen toggle with vendor fallback; the renderer resizes on
+    // fullscreenchange so the canvas buffer always matches the new box.
+    on('btn-fullscreen', function () {
+      var el = byId('app') || document.documentElement;
+      var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fsEl) {
+        var exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) exit.call(document);
+      } else {
+        var req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) {
+          try { var p = req.call(el); if (p && p.catch) p.catch(function () {}); } catch (e) { /* denied */ }
+        }
+      }
+      if (EchoAudio) EchoAudio.click();
+    });
+    document.addEventListener('fullscreenchange', function () { app.renderer.resize(); });
+    document.addEventListener('webkitfullscreenchange', function () { app.renderer.resize(); });
     on('btn-echo-card', function () {
       app.setEchoCardVisible(!app.echoCardVisible);
       if (EchoAudio) EchoAudio.click();
@@ -1682,8 +1967,7 @@
       }
       if (e.code === 'KeyB' && app.mode === 'training') {
         app.renderer.showBoxes = !app.renderer.showBoxes;
-        var bb = byId('btn-boxes');
-        if (bb) bb.textContent = 'Hitboxes: ' + (app.renderer.showBoxes ? 'ON' : 'OFF');
+        app.syncBoxesButton();
       }
       if (app.appState === 'replay' && e.code !== 'KeyR') app.stopReplay();
     });

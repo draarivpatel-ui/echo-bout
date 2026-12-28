@@ -97,6 +97,29 @@ const DESKTOP_SUITE = String.raw`
   B.setManual(true);
   check('boot: no page errors at load', B.errors.length === 0, B.errors.join('; '));
 
+  // --- v11 fix5: Hitboxes button reads OFF on cold start ---
+  const boxesBtn = document.getElementById('btn-boxes');
+  check('v11: Hitboxes cold start reads OFF', boxesBtn && boxesBtn.textContent === 'Hitboxes: OFF',
+    boxesBtn && boxesBtn.textContent);
+
+  // --- v11 fix6: Echo Arcade leads the menu with the action prompt ---
+  const firstBtn = document.querySelector('#menu .menu-buttons button');
+  check('v11: Echo Arcade is the first menu button', firstBtn && firstBtn.id === 'btn-arcade',
+    firstBtn && firstBtn.id);
+  const arcadeSmall = firstBtn ? firstBtn.querySelector('small') : null;
+  check('v11: arcade prompt is "Repeat a move. Fight its counter."',
+    arcadeSmall && arcadeSmall.textContent === 'Repeat a move. Fight its counter.',
+    arcadeSmall && arcadeSmall.textContent);
+
+  // --- v11 fix6: banner durations tick from simulation, not paints ---
+  B.debugSetBanner('TICK TEST', '', 10);
+  for (let i = 0; i < 5; i++) B.renderOnce(); // paints without sim ticks
+  check('v11: paints do not decay the banner', B.getRendererInfo().bannerFrames === 10,
+    'frames=' + B.getRendererInfo().bannerFrames);
+  B.stepFrames(10);
+  check('v11: sim ticks decay the banner', B.getRendererInfo().bannerFrames === 0,
+    'frames=' + B.getRendererInfo().bannerFrames);
+
   // menu layout overflow (desktop)
   let ov = B.getOverflow();
   check('layout: menu no h-overflow @1280x800', ov.overflowX === false, JSON.stringify(ov));
@@ -395,6 +418,79 @@ const DESKTOP_SUITE = String.raw`
   ov = B.getOverflow();
   check('layout: game no h-overflow @1280x800', ov.overflowX === false, JSON.stringify(ov));
 
+  // ===================== v11: Astra judge fixes (browser proof) =====================
+  // fix1: zero-meter Surge input is never counted (the exact Astra regression)
+  B.setMode('arcade');
+  B.stepFrames(130);
+  B.debugSetMeter(1, 0);
+  B.setInjectedInput(fullInput({ special: true }));
+  B.stepFrames(1);
+  B.setInjectedInput(null);
+  const recSummary = B.getRecorderSummary();
+  check('v11 fix1: zero-meter Surge records zero attacks',
+    recSummary && recSummary.attacks === 0 && recSummary.specials === 0,
+    JSON.stringify(recSummary));
+  check('v11 fix1: zero-meter Surge never enters the attack state',
+    B.getSnapshot().p1.state !== 'attack' || B.getSnapshot().p1.move !== 'special',
+    B.getSnapshot().p1.state + '/' + B.getSnapshot().p1.move);
+
+  // fix3: Echo Card auto-collapses when combat resumes
+  B.setMode('arcade');
+  B.setEchoCardVisible(true);
+  B.stepFrames(130); // round intro -> FIGHT event
+  check('v11 fix3: Echo Card collapsed when combat resumed', B.isEchoCardVisible() === false,
+    'visible=' + B.isEchoCardVisible());
+
+  // fix3: canvas buffer matches the actual rendered box
+  B.renderOnce();
+  const cvBox = document.getElementById('game');
+  const cvRect = cvBox.getBoundingClientRect();
+  const dprNow = window.devicePixelRatio || 1;
+  check('v11 fix3: canvas buffer matches the rendered box',
+    Math.abs(cvBox.width - Math.round(cvRect.width * dprNow)) <= 1 &&
+    Math.abs(cvBox.height - Math.round(cvRect.height * dprNow)) <= 1,
+    cvBox.width + 'x' + cvBox.height + ' vs box ' + Math.round(cvRect.width * dprNow) + 'x' + Math.round(cvRect.height * dprNow));
+
+  // fix4: drill starts clean, idling never scores, goal + retry present
+  B.debugStartDrill({
+    totalFrames: 600, attackCount: 30, attackCadence: 1.5,
+    lightRatio: 0.5, heavyRatio: 0.2, throwRatio: 0.05, specialRatio: 0.02,
+    jumpRatio: 0.02, blockRatio: 0.05, dashRatio: 0.2,
+    favoriteRange: 70, rangeBuckets: { close: 20, mid: 8, far: 2 },
+    dashJabRatio: 0.40, jumpInRatio: 0.05, punishableRatio: 0.1, aggression: 0.7
+  });
+  let ds = B.getDrillState();
+  check('v11 fix4: drill starts with goal and 0/3 progress',
+    ds.active === true && ds.goal.length > 0 && ds.progress === '0/3', JSON.stringify(ds));
+  check('v11 fix4: drill cleared previous match history', B.getRoundProfiles().length === 0,
+    'roundProfiles=' + B.getRoundProfiles().length);
+  const retryBtn = document.getElementById('btn-drill-retry');
+  check('v11 fix4: Retry Drill button visible during drill',
+    retryBtn && !retryBtn.classList.contains('hidden'));
+  B.setInjectedInput(null);
+  B.stepFrames(600);
+  ds = B.getDrillState();
+  check('v11 fix4: idling 600 frames keeps the drill at 0/3',
+    ds.scored === 0 && ds.progress === '0/3', JSON.stringify(ds));
+
+  // fix5: 1-button keyboard aliases J/Z/Space attack through __one
+  B.setMode('training');
+  B.stepFrames(120);
+  const oneBtn = document.getElementById('btn-onebutton');
+  oneBtn.click();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  check('v11 fix5: 1-Button Mode toggles on', oneBtn.textContent === '1-Button Mode: ON', oneBtn.textContent);
+  for (const code of ['KeyJ', 'KeyZ', 'Space']) {
+    waitActionable();
+    const beforeOne = B.getSnapshot().p1.attacksThrown;
+    tapKey(code, 30);
+    check('v11 fix5: 1-button alias ' + code + ' attacks',
+      B.getSnapshot().p1.attacksThrown > beforeOne,
+      beforeOne + ' -> ' + B.getSnapshot().p1.attacksThrown);
+  }
+  oneBtn.click();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+
   check('no page errors after full desktop suite', B.errors.length === 0, B.errors.slice(0, 3).join('; '));
   return { results: results };
 })()
@@ -427,19 +523,88 @@ const MOBILE_SUITE = String.raw`(async function () {
   ov = B.getOverflow();
   check('mobile: training no h-overflow', ov.overflowX === false, JSON.stringify(ov));
 
-  // --- v4: full touch pad (9 buttons) fits 390x844, every target >= 44px ---
+  // --- v4: full touch pad (10 buttons incl. the v11 marked 1-button control)
+  // fits 390x844, every VISIBLE target >= 44px ---
   B.setMode('arcade');
   B.stepFrames(130);
   const btns = document.querySelectorAll('#touch-controls [data-action]');
   let minSize = 999;
   const sizes = [];
+  let visibleCount = 0;
   btns.forEach((b) => {
     const r = b.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return; // hidden (e.g. tc-one while mode off)
+    visibleCount++;
     minSize = Math.min(minSize, r.width, r.height);
     sizes.push(b.getAttribute('data-action') + ':' + Math.round(r.width) + 'x' + Math.round(r.height));
   });
-  check('mobile: all 9 touch buttons present', btns.length === 9, 'count=' + btns.length);
-  check('mobile: every touch target >= 44px', minSize >= 44, 'min=' + minSize + ' ' + sizes.join(' '));
+  check('mobile: all 10 touch buttons present (9 + marked 1-button)', btns.length === 10, 'count=' + btns.length);
+  check('mobile: every visible touch target >= 44px', visibleCount === 9 && minSize >= 44, 'min=' + minSize + ' ' + sizes.join(' '));
+
+  // --- v11 fix3: dedicated touch row never overlaps the canvas ---
+  const tcRect = document.getElementById('touch-controls').getBoundingClientRect();
+  const cvRectM = document.getElementById('game').getBoundingClientRect();
+  check('v11 fix3: touch row reserved below the canvas (no overlap)',
+    tcRect.top >= cvRectM.bottom - 1,
+    'touch.top=' + Math.round(tcRect.top) + ' canvas.bottom=' + Math.round(cvRectM.bottom));
+
+  // --- v11 fix3: canvas buffer matches the actual (smaller) box ---
+  B.renderOnce();
+  const cvM = document.getElementById('game');
+  const dprM = window.devicePixelRatio || 1;
+  check('v11 fix3: mobile canvas buffer matches its box',
+    Math.abs(cvM.width - Math.round(cvRectM.width * dprM)) <= 1 &&
+    Math.abs(cvM.height - Math.round(cvRectM.height * dprM)) <= 1,
+    cvM.width + 'x' + cvM.height + ' vs ' + Math.round(cvRectM.width * dprM) + 'x' + Math.round(cvRectM.height * dprM));
+
+  // --- v11 fix2: menu and result titles never clip above y=0 at scrollTop 0 ---
+  B.setMode('menu');
+  const menuEl = document.getElementById('menu');
+  menuEl.scrollTop = 0;
+  const h1Rect = menuEl.querySelector('h1').getBoundingClientRect();
+  const menuRect = menuEl.getBoundingClientRect();
+  check('v11 fix2: menu title y >= 0 at scrollTop 0 @390x844',
+    h1Rect.top >= menuRect.top - 1, 'h1.top=' + Math.round(h1Rect.top) + ' menu.top=' + Math.round(menuRect.top));
+  B.debugShowOverlay('YOU WIN', 'Final: 2 - 1');
+  const ovEl = document.getElementById('overlay');
+  ovEl.scrollTop = 0;
+  const otRect = document.getElementById('overlay-title').getBoundingClientRect();
+  const ovRect = ovEl.getBoundingClientRect();
+  check('v11 fix2: result title y >= 0 at scrollTop 0 @390x844',
+    otRect.top >= ovRect.top - 1, 'title.top=' + Math.round(otRect.top) + ' overlay.top=' + Math.round(ovRect.top));
+  document.getElementById('overlay').classList.add('hidden');
+
+  // --- v11 fix5: marked 1-button touch control attacks through __one ---
+  B.setMode('arcade');
+  B.stepFrames(130);
+  const oneBtnM = document.getElementById('btn-onebutton');
+  oneBtnM.click();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  const tcOne = document.getElementById('tc-one');
+  const tcOneRect = tcOne.getBoundingClientRect();
+  check('v11 fix5: marked 1-button control visible while mode on',
+    tcOneRect.width >= 44 && tcOneRect.height >= 44, Math.round(tcOneRect.width) + 'x' + Math.round(tcOneRect.height));
+  let oneTouchOk = false;
+  let oneTouchDetail = '';
+  for (let attempt = 0; attempt < 6 && !oneTouchOk; attempt++) {
+    for (let i = 0; i < 180; i++) {
+      const s = B.getSnapshot();
+      if (s && !s.p1.airborne &&
+          (s.p1.state === 'idle' || s.p1.state === 'walkF' || s.p1.state === 'walkB' || s.p1.state === 'crouch')) break;
+      B.stepFrames(1);
+    }
+    const beforeOne = B.getSnapshot().p1.attacksThrown;
+    tcOne.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, bubbles: true }));
+    B.stepFrames(1);
+    tcOne.dispatchEvent(new PointerEvent('pointerup', { pointerId: 7, bubbles: true }));
+    B.stepFrames(20);
+    const after = B.getSnapshot().p1.attacksThrown;
+    oneTouchDetail = 'attempt ' + attempt + ' ' + beforeOne + ' -> ' + after;
+    if (after > beforeOne) oneTouchOk = true;
+  }
+  check('v11 fix5: marked 1-button touch control attacks', oneTouchOk, oneTouchDetail);
+  oneBtnM.click();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   ov = B.getOverflow();
   check('mobile: no h-overflow with 5-button action pad @390x844', ov.overflowX === false, JSON.stringify(ov));
 
@@ -500,6 +665,10 @@ const HTTP_SUITE = String.raw`
     await new Promise((r) => setTimeout(r, 100));
   }
   check('http: service worker registered (offline cache)', swRegs > 0, 'regs=' + swRegs);
+  let cacheKeys = [];
+  try { cacheKeys = await caches.keys(); } catch (e) { /* ignore */ }
+  check('http: SW cache is echo-bout-v14', cacheKeys.indexOf('echo-bout-v14') !== -1,
+    JSON.stringify(cacheKeys));
   B.setMode('arcade');
   B.stepFrames(130);
   check('http: reaches FIGHT phase', B.getSnapshot() && B.getSnapshot().phase === 'fight');
