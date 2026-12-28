@@ -621,11 +621,55 @@ button.big:hover, button.big:focus-visible {
   .controls summary { min-height: 44px; display: flex; align-items: center; }
 }
 
-/* v12: compact HUD on short landscape iframes (max-height: 500px) so the
- * canvas keeps maximum vertical space on desktop 640x360/960x540 itch.io
- * iframes. Shrinks HUD padding, button height, and font size. */
-@media (max-height: 500px) {
-  #hud { padding: 4px 8px; gap: 4px; }
-  .hud-btn { min-height: 28px; padding: 4px 8px; font-size: 11px; }
-  #hud-mode { font-size: 12px; }
+/* v12.1: compact short-landscape breakpoint (max-height: 440px) for desktop
+ * itch.io iframes like 640x360. Two P2 fixes from the interactive audit:
+ *
+ * P2-1: the main menu (title + 4 mode buttons + controls + AI disclosure)
+ * overflowed 360px, cutting off the Guided Judge Demo button and the
+ * jam-required AI disclosure. This block tightens screen padding, gaps,
+ * title size, button padding, and disclosure text so the ENTIRE menu fits
+ * above the fold at 640x360 with zero scroll.
+ *
+ * P2-2: the in-game HUD wrapped to 2 rows at 640x360, squeezing the canvas
+ * to 271px. flex-wrap: nowrap on both #hud and #hud nav plus aggressive
+ * padding/font shrinking keeps every button on ONE crisp row (~26px), giving
+ * the canvas >= 295px vertical breathing room. Gauntlet pips shrink to match.
+ *
+ * Desktop 960x540/1280x800 (height > 440px) and mobile portrait 320x700/
+ * 390x844 (height > 440px) do NOT match this query and keep their existing
+ * layouts untouched. */
+@media (max-height: 440px) {
+  /* P2-1: compact menu + overlay screens so all content fits at 640x360. */
+  .screen { padding: 4px 10px; gap: 3px; }
+  .screen h1 { font-size: clamp(24px, 5vw, 34px); }
+  .screen h2 { font-size: clamp(20px, 4vw, 28px); }
+  .menu-buttons { gap: 4px; width: min(400px, 94vw); }
+  button.big { padding: 6px 14px; font-size: 14px; min-height: 36px; gap: 0; }
+  button.big small { font-size: 10px; }
+  .controls { padding: 4px 10px; font-size: 11px; }
+  .controls table { margin-top: 4px; }
+  .controls th, .controls td { padding: 2px 4px; font-size: 10px; }
+  .disclosure { font-size: 10px; line-height: 1.35; }
+  #overlay-sub { font-size: 12px; min-height: 14px; }
+
+  /* P2-2: single-row HUD. nowrap on both levels prevents the nav from
+   * wrapping; aggressive padding/font shrinking keeps total width under
+   * 640px even with all 8 buttons visible. */
+  #hud { padding: 2px 4px; gap: 2px; flex-wrap: nowrap; }
+  #hud nav { flex-wrap: nowrap; gap: 2px; min-width: 0; }
+  .hud-btn {
+    min-height: 22px;
+    padding: 1px 4px;
+    font-size: 9px;
+    white-space: nowrap;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  #hud-mode { font-size: 10px; white-space: nowrap; flex-shrink: 0; }
+
+  /* Gauntlet pips shrink to match the compact HUD so they never push the
+   * nav onto a second row during gauntlet mode. */
+  #gauntlet-pips { padding: 1px 2px; gap: 2px; }
+  #gauntlet-stage-label { font-size: 8px; margin-right: 2px; }
+  .gauntlet-pip { width: 16px; height: 16px; font-size: 8px; border-width: 1px; }
 }
