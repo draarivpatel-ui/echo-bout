@@ -1861,6 +1861,32 @@
     // UI wiring
     var byId = function (id) { return document.getElementById(id); };
     var on = function (id, fn) { var el = byId(id); if (el) el.addEventListener('click', fn); };
+
+    // v12: touch row activation. The CSS media queries handle coarse pointers
+    // (pointer: coarse) and narrow portrait screens (max-width 820px AND
+    // min-height 500px). This JS catches what they miss: hybrid devices
+    // (touchscreen laptops whose primary pointer is fine) and explicit user
+    // taps. It adds .touch-on to #app so the dedicated touch row layout
+    // applies (mirroring the media-query rules in styles.css). Desktop
+    // short-landscape iframes (640x360, 960x540) with a fine pointer and no
+    // touch ever get .touch-on, so the canvas keeps its FULL height.
+    var appEl = byId('app');
+    var activateTouchRow = function () {
+      if (appEl && !appEl.classList.contains('touch-on')) {
+        appEl.classList.add('touch-on');
+        app.renderer.resize();
+      }
+    };
+    try {
+      if (global.navigator &&
+          (global.navigator.maxTouchPoints > 0 || 'ontouchstart' in global)) {
+        activateTouchRow();
+      }
+    } catch (e) { /* navigator unavailable: skip detection */ }
+    global.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'touch') activateTouchRow();
+    }, { passive: true });
+
     on('btn-arcade', function () { if (EchoAudio) EchoAudio.click(); app.startArcade(); });
     on('btn-gauntlet', function () { if (EchoAudio) EchoAudio.click(); app.startGauntlet(); });
     on('btn-training', function () { if (EchoAudio) EchoAudio.click(); app.startTraining(); });

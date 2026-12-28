@@ -163,7 +163,7 @@ test('P1: HUD button :focus-visible outline contrast >= 3:1', () => {
 // --------------------------------------------- P1: mobile touch targets 44px
 test('P1: coarse/narrow media query lifts HUD buttons to >= 44x44px', () => {
   const blocks = [...cssSrc.matchAll(
-    /@media\s*\(pointer:\s*coarse\),\s*\(max-width:\s*820px\)\s*\{([\s\S]*?)\n\}/g)];
+    /@media\s*\(pointer:\s*coarse\),\s*\(max-width:\s*820px\)\s*and\s*\(min-height:\s*500px\)\s*\{([\s\S]*?)\n\}/g)];
   const hudBlock = blocks.map((b) => b[1]).find((b) => b.indexOf('.hud-btn') !== -1);
   assert.ok(hudBlock, 'media query block containing .hud-btn found');
   assert.ok(/min-width:\s*44px/.test(hudBlock), 'hud-btn min-width 44px');
@@ -247,10 +247,10 @@ test('P1: reduced motion never touches core simulation physics (v7: only gates K
 });
 
 // ---------------------------------------------------- SW cache version bump
-test('SW: cache version is echo-bout-v14 with navigation-only fallback intact', () => {
+test('SW: cache version is echo-bout-v15 with navigation-only fallback intact', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v14'/.test(sw), 'cache name is echo-bout-v14');
-  assert.ok(!/'echo-bout-v13'/.test(sw), 'old v13 cache name gone');
+  assert.ok(/'echo-bout-v15'/.test(sw), 'cache name is echo-bout-v15');
+  assert.ok(!/'echo-bout-v14'/.test(sw), 'old v14 cache name gone');
   assert.ok(!/'echo-bout-v11'/.test(sw), 'old v11 cache name gone');
   assert.ok(!/'echo-bout-v9'/.test(sw), 'old v9 cache name gone');
   assert.ok(!/'echo-bout-v8'/.test(sw), 'old v8 cache name gone');

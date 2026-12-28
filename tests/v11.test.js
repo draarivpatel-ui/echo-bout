@@ -339,7 +339,9 @@ test('v11 fix3: canvas buffer follows the actual rendered box', () => {
 test('v11 fix3: mobile reserves a dedicated touch row below the canvas', () => {
   assert.ok(/#stage-wrap \{ flex-direction: column; \}/.test(cssSrc),
     'stage wrap becomes a column on coarse/narrow viewports');
-  const mq = cssSrc.match(/@media \(pointer: coarse\), \(max-width: 820px\) \{[\s\S]*?#touch-controls:not\(\.hidden\) \{([^}]*)\}/);
+  // v12: the media query now also requires min-height 500px (portrait) so
+  // desktop short-landscape iframes (640x360) keep the full canvas height.
+  const mq = cssSrc.match(/@media \(pointer: coarse\), \(max-width: 820px\) and \(min-height: 500px\) \{[\s\S]*?#touch-controls:not\(\.hidden\) \{([^}]*)\}/);
   assert.ok(mq, 'touch row media rule found');
   assert.ok(/position:\s*relative/.test(mq[1]), 'touch controls take their own row');
   assert.ok(/height:\s*\d+px/.test(mq[1]), 'row has a reserved height');
@@ -708,10 +710,10 @@ test('v11 fix6: READY banner wiring is preserved verbatim', () => {
 });
 
 // ============================================================ invariants
-test('v11 invariants: SW cache is echo-bout-v14 and LICENSE is untouched', () => {
+test('v11 invariants: SW cache is echo-bout-v15 and LICENSE is untouched', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v14'") !== -1, 'SW cache bumped to echo-bout-v14');
-  assert.ok(sw.indexOf("'echo-bout-v13'") === -1, 'old cache name gone');
+  assert.ok(sw.indexOf("'echo-bout-v15'") !== -1, 'SW cache bumped to echo-bout-v15');
+  assert.ok(sw.indexOf("'echo-bout-v14'") === -1, 'old cache name gone');
 });
 
 test('v11 invariants: zero em/en dashes in the new UI strings', () => {

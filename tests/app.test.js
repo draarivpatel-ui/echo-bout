@@ -244,10 +244,10 @@ test('index.html has #touch-controls with data-action buttons', () => {
   }
 });
 
-test('styles.css shows touch controls only on coarse pointer or narrow viewport', () => {
+test('styles.css shows touch controls only on coarse pointer or narrow portrait viewport', () => {
   const css = read('styles.css');
-  assert.ok(/@media\s*\(pointer:\s*coarse\),\s*\(max-width:\s*820px\)/.test(css),
-    'media query (pointer: coarse), (max-width: 820px) present');
+  assert.ok(/@media\s*\(pointer:\s*coarse\),\s*\(max-width:\s*820px\)\s*and\s*\(min-height:\s*500px\)/.test(css),
+    'media query (pointer: coarse), (max-width: 820px) and (min-height: 500px) present');
   assert.ok(/#touch-controls\s*\{[^}]*display:\s*none/.test(css),
     'touch controls hidden by default (desktop)');
   assert.ok(/touch-action:\s*none/.test(css), 'touch-action: none on touch buttons');
@@ -292,10 +292,10 @@ test('sw.js cache pruning is scoped to echo-bout-* caches only', () => {
     'only deletes caches prefixed with echo-bout-');
 });
 
-test('sw.js cache version is bumped to v14', () => {
+test('sw.js cache version is bumped to v15', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v14'/.test(sw), 'cache name is echo-bout-v14');
-  assert.ok(!/'echo-bout-v13'/.test(sw), 'old v13 cache name gone');
+  assert.ok(/'echo-bout-v15'/.test(sw), 'cache name is echo-bout-v15');
+  assert.ok(!/'echo-bout-v14'/.test(sw), 'old v14 cache name gone');
   assert.ok(!/'echo-bout-v11'/.test(sw), 'old v11 cache name gone');
   assert.ok(!/'echo-bout-v9'/.test(sw), 'old v9 cache name gone');
   assert.ok(!/'echo-bout-v8'/.test(sw), 'old v8 cache name gone');

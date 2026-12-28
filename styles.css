@@ -230,12 +230,17 @@ button.big:hover, button.big:focus-visible {
 
 #touch-controls.hidden { display: none; }
 
-/* v11: dedicated touch row. On coarse-pointer / narrow viewports the stage
- * wrap becomes a column: the canvas takes the remaining space and the touch
- * controls get their own reserved row BELOW the canvas, so the pad never
- * covers the canvas HUD (Habit Lock, profile bar, clock) and the canvas
- * buffer is resized from its actual (smaller) box. */
-@media (pointer: coarse), (max-width: 820px) {
+/* v12: dedicated touch row. Shown ONLY when:
+ * 1. The device has a coarse pointer (pointer: coarse), OR
+ * 2. A narrow PORTRAIT screen (max-width: 820px AND min-height: 500px), OR
+ * 3. The user explicitly activated touch (JS adds .touch-on to #app).
+ * Desktop short-landscape iframes (640x360, 960x540) with a fine pointer
+ * keep the FULL height for the canvas: no 152px touch row squeeze.
+ * On matching viewports the stage wrap becomes a column: the canvas takes
+ * the remaining space and the touch controls get their own reserved row
+ * BELOW the canvas, so the pad never covers the canvas HUD (Habit Lock,
+ * profile bar, clock) and the canvas buffer is resized from its actual box. */
+@media (pointer: coarse), (max-width: 820px) and (min-height: 500px) {
   #stage-wrap { flex-direction: column; }
   #game { flex: 1 1 auto; height: auto; min-height: 0; }
   #touch-controls:not(.hidden) {
@@ -245,6 +250,23 @@ button.big:hover, button.big:focus-visible {
     flex: 0 0 auto;
     height: 152px; /* fits the 2-row D-pad and 2-row action pad */
   }
+}
+
+/* v12: JS-activated touch row. When the app detects a touch-capable device
+ * the CSS media queries missed (hybrid laptops, touchscreen iframes) or the
+ * user taps the screen with a touch pointer, it adds .touch-on to #app and
+ * the same dedicated row layout applies. Specificity (2,2,0) intentionally
+ * beats the media-query rule (1,1,0); the responsive height breakpoints
+ * below carry matching .touch-on variants so small screens keep their
+ * compact row heights. */
+#app.touch-on #stage-wrap { flex-direction: column; }
+#app.touch-on #game { flex: 1 1 auto; height: auto; min-height: 0; }
+#app.touch-on #touch-controls:not(.hidden) {
+  display: block;
+  position: relative;
+  inset: auto;
+  flex: 0 0 auto;
+  height: 152px;
 }
 
 #touch-dpad {
@@ -347,6 +369,7 @@ button.big:hover, button.big:focus-visible {
   #touch-dpad { left: 8px; bottom: 8px; gap: 4px; }
   #touch-actions { right: 8px; bottom: 8px; gap: 8px; }
   #touch-controls:not(.hidden) { height: 132px; }
+  #app.touch-on #touch-controls:not(.hidden) { height: 132px; }
 }
 
 /* Very narrow phones (320-380px): keep every touch target >= 44px while the
@@ -357,6 +380,7 @@ button.big:hover, button.big:focus-visible {
   #touch-dpad { left: 4px; bottom: 4px; gap: 4px; }
   #touch-actions { right: 4px; bottom: 4px; gap: 6px; }
   #touch-controls:not(.hidden) { height: 114px; }
+  #app.touch-on #touch-controls:not(.hidden) { height: 114px; }
 }
 
 /* --------------------------------------------- v6: How Echo Learned You card
@@ -577,16 +601,31 @@ button.big:hover, button.big:focus-visible {
 #gauntlet-line2 { color: #ffd23e; }
 #gauntlet-line3 { color: #9fe8ff; }
 
-/* v8: gauntlet pips touch targets >= 44px on coarse pointers. */
-@media (pointer: coarse), (max-width: 820px) {
+/* v8: gauntlet pips touch targets >= 44px on coarse pointers.
+ * v12: narrow-viewport condition now also requires min-height: 500px
+ * (portrait), matching the touch row query, so desktop short-landscape
+ * iframes (640x360) keep compact pips and maximum canvas height. */
+@media (pointer: coarse), (max-width: 820px) and (min-height: 500px) {
   .gauntlet-pip { width: 44px; height: 44px; font-size: 16px; }
 }
 
 /* Touch targets: every HUD/header/overlay interactive control stays >= 44x44px
- * on coarse-pointer and narrow viewports (WCAG 2.5.5 / platform guidelines).
- * Placed last so it overrides the small-screen padding rules above. The HUD
- * wraps (flex-wrap) instead of overflowing, and the canvas keeps flex: 1. */
-@media (pointer: coarse), (max-width: 820px) {
+ * on coarse-pointer and narrow portrait viewports (WCAG 2.5.5 / platform
+ * guidelines). Placed last so it overrides the small-screen padding rules
+ * above. The HUD wraps (flex-wrap) instead of overflowing, and the canvas
+ * keeps flex: 1. v12: the narrow-viewport condition requires min-height:
+ * 500px so desktop 640x360 iframes (fine pointer, short landscape) keep the
+ * compact 32px HUD buttons and maximum canvas height. */
+@media (pointer: coarse), (max-width: 820px) and (min-height: 500px) {
   .hud-btn { min-width: 44px; min-height: 44px; padding: 10px 12px; }
   .controls summary { min-height: 44px; display: flex; align-items: center; }
+}
+
+/* v12: compact HUD on short landscape iframes (max-height: 500px) so the
+ * canvas keeps maximum vertical space on desktop 640x360/960x540 itch.io
+ * iframes. Shrinks HUD padding, button height, and font size. */
+@media (max-height: 500px) {
+  #hud { padding: 4px 8px; gap: 4px; }
+  .hud-btn { min-height: 28px; padding: 4px 8px; font-size: 11px; }
+  #hud-mode { font-size: 12px; }
 }

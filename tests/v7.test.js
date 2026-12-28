@@ -1,7 +1,7 @@
 'use strict';
 /* v7 tests: deterministic KO slow-motion finish (18f, 1/3 speed, reduced-motion
  * bypass, clean reset), post-match habit breakdown math parity, match stats
- * tracking, SW cache scope (v14), and copy share summary hygiene.
+ * tracking, SW cache scope (v15), and copy share summary hygiene.
  * Run with: node --test tests/ */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -426,10 +426,10 @@ test('v7: postMatchBreakdown math parity with live engine stats from a real bout
 });
 
 // ================================== v7: SW cache scope (version bumped each release)
-test('v7: SW cache name is echo-bout-v14', () => {
+test('v7: SW cache name is echo-bout-v15', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v14'/.test(sw), 'cache name is echo-bout-v14');
-  assert.ok(!/'echo-bout-v13'/.test(sw), 'old v13 cache name gone');
+  assert.ok(/'echo-bout-v15'/.test(sw), 'cache name is echo-bout-v15');
+  assert.ok(!/'echo-bout-v14'/.test(sw), 'old v14 cache name gone');
   assert.ok(!/'echo-bout-v11'/.test(sw), 'old v11 cache name gone');
   assert.ok(!/'echo-bout-v9'/.test(sw), 'old v9 cache name gone');
   assert.ok(!/'echo-bout-v8'/.test(sw), 'old v8 cache name gone');

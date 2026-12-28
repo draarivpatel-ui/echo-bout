@@ -644,6 +644,185 @@ const MOBILE_SUITE = String.raw`(async function () {
 })()
 `;
 
+// v12: Desktop 640x360 itch.io iframe (fine pointer, short landscape).
+// Proves the P2-1 fix: the touch row stays HIDDEN and the canvas keeps
+// its full height (>= 260px) instead of being squeezed to ~72px.
+const SMALL_DESKTOP_SUITE = String.raw`(async function () {
+  const results = [];
+  function check(name, cond, detail) {
+    results.push({ name: name, pass: !!cond, detail: detail === undefined ? '' : String(detail) });
+  }
+  const B = window.__ECHO_BOUT__;
+  check('640x360 boot: test hooks present', !!B);
+  if (!B) return { results: results };
+  B.setManual(true);
+
+  // --- v12 P2-1: touch row must be HIDDEN on desktop 640x360 fine pointer ---
+  const tc = document.getElementById('touch-controls');
+  const tcStyle = getComputedStyle(tc);
+  check('v12: touch-controls display:none on desktop 640x360',
+    tcStyle.display === 'none', 'display=' + tcStyle.display);
+  check('v12: #app does NOT have .touch-on class',
+    !document.getElementById('app').classList.contains('touch-on'),
+    'classList=' + document.getElementById('app').className);
+
+  // --- v12 P2-1: canvas height >= 260px (was squeezed to ~72px before) ---
+  B.setMode('arcade');
+  B.stepFrames(130);
+  B.renderOnce();
+  const cv = document.getElementById('game');
+  const cvRect = cv.getBoundingClientRect();
+  check('v12: canvas height >= 260px on desktop 640x360',
+    cvRect.height >= 260, 'canvas=' + Math.round(cvRect.width) + 'x' + Math.round(cvRect.height));
+  check('v12: canvas width fills 640px iframe',
+    cvRect.width >= 600, 'width=' + Math.round(cvRect.width));
+  // Canvas buffer matches the rendered box.
+  const dpr = window.devicePixelRatio || 1;
+  check('v12: canvas buffer matches rendered box',
+    Math.abs(cv.width - Math.round(cvRect.width * dpr)) <= 1 &&
+    Math.abs(cv.height - Math.round(cvRect.height * dpr)) <= 1,
+    cv.width + 'x' + cv.height + ' vs ' + Math.round(cvRect.width * dpr) + 'x' + Math.round(cvRect.height * dpr));
+
+  // --- gameplay works: reaches FIGHT phase ---
+  check('v12: reaches FIGHT phase on 640x360',
+    B.getSnapshot() && B.getSnapshot().phase === 'fight',
+    B.getSnapshot() && B.getSnapshot().phase);
+
+  // --- no horizontal overflow ---
+  const ov = B.getOverflow();
+  check('v12: no h-overflow on 640x360', ov.overflowX === false, JSON.stringify(ov));
+
+  // --- menu title never clips above y=0 ---
+  B.setMode('menu');
+  const menuEl = document.getElementById('menu');
+  menuEl.scrollTop = 0;
+  const h1Rect = menuEl.querySelector('h1').getBoundingClientRect();
+  const menuRect = menuEl.getBoundingClientRect();
+  check('v12: menu title y >= 0 at scrollTop 0 on 640x360',
+    h1Rect.top >= menuRect.top - 1,
+    'h1.top=' + Math.round(h1Rect.top) + ' menu.top=' + Math.round(menuRect.top));
+
+  check('v12: no page errors on 640x360', B.errors.length === 0, B.errors.slice(0, 3).join('; '));
+  return { results: results };
+})()
+`;
+
+// v12: Mobile 320x700 (narrow portrait). Proves the touch row still shows
+// on small phones with the compact 114px height and never overlaps the canvas.
+const MOBILE_320_SUITE = String.raw`(async function () {
+  const results = [];
+  function check(name, cond, detail) {
+    results.push({ name: name, pass: !!cond, detail: detail === undefined ? '' : String(detail) });
+  }
+  const B = window.__ECHO_BOUT__;
+  check('320x700 boot: test hooks present', !!B);
+  if (!B) return { results: results };
+  B.setManual(true);
+
+  B.setMode('arcade');
+  B.stepFrames(130);
+  B.renderOnce();
+
+  // --- v12: touch row VISIBLE on mobile 320x700 ---
+  const tc = document.getElementById('touch-controls');
+  const tcStyle = getComputedStyle(tc);
+  check('v12: touch-controls visible on mobile 320x700',
+    tcStyle.display !== 'none', 'display=' + tcStyle.display);
+
+  // --- v12: touch row never overlaps the canvas ---
+  const tcRect = tc.getBoundingClientRect();
+  const cvRect = document.getElementById('game').getBoundingClientRect();
+  check('v12: touch row below canvas (no overlap) on 320x700',
+    tcRect.top >= cvRect.bottom - 1,
+    'touch.top=' + Math.round(tcRect.top) + ' canvas.bottom=' + Math.round(cvRect.bottom));
+
+  // --- v12: compact 114px row height at 320px width ---
+  check('v12: touch row height is 114px at 320px width',
+    Math.abs(tcRect.height - 114) <= 2,
+    'height=' + Math.round(tcRect.height));
+
+  // --- v12: canvas still has reasonable height above the row ---
+  check('v12: canvas height >= 200px on 320x700',
+    cvRect.height >= 200,
+    'canvas=' + Math.round(cvRect.width) + 'x' + Math.round(cvRect.height));
+
+  // --- v12: every visible touch target >= 44px ---
+  const btns = document.querySelectorAll('#touch-controls [data-action]');
+  let minSize = 999;
+  let visibleCount = 0;
+  btns.forEach((b) => {
+    const r = b.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return;
+    visibleCount++;
+    minSize = Math.min(minSize, r.width, r.height);
+  });
+  check('v12: every visible touch target >= 44px on 320x700',
+    visibleCount >= 9 && minSize >= 44,
+    'visible=' + visibleCount + ' min=' + minSize);
+
+  // --- v12: 1-button touch attack works ---
+  const oneBtnM = document.getElementById('btn-onebutton');
+  oneBtnM.click();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  const tcOne = document.getElementById('tc-one');
+  let oneTouchOk = false;
+  let oneTouchDetail = '';
+  for (let attempt = 0; attempt < 6 && !oneTouchOk; attempt++) {
+    for (let i = 0; i < 180; i++) {
+      const s = B.getSnapshot();
+      if (s && !s.p1.airborne &&
+          (s.p1.state === 'idle' || s.p1.state === 'walkF' || s.p1.state === 'walkB' || s.p1.state === 'crouch')) break;
+      B.stepFrames(1);
+    }
+    const beforeOne = B.getSnapshot().p1.attacksThrown;
+    tcOne.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, bubbles: true }));
+    B.stepFrames(1);
+    tcOne.dispatchEvent(new PointerEvent('pointerup', { pointerId: 7, bubbles: true }));
+    B.stepFrames(20);
+    const after = B.getSnapshot().p1.attacksThrown;
+    oneTouchDetail = 'attempt ' + attempt + ' ' + beforeOne + ' -> ' + after;
+    if (after > beforeOne) oneTouchOk = true;
+  }
+  check('v12: 1-button touch attack works on 320x700', oneTouchOk, oneTouchDetail);
+  oneBtnM.click();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+
+  // --- no horizontal overflow ---
+  const ov = B.getOverflow();
+  check('v12: no h-overflow on 320x700', ov.overflowX === false, JSON.stringify(ov));
+
+  check('v12: no page errors on 320x700', B.errors.length === 0, B.errors.slice(0, 3).join('; '));
+  return { results: results };
+})()
+`;
+
+// v12: Desktop 960x540 quick layout check (fine pointer, short landscape).
+const DESKTOP_960_SUITE = String.raw`(async function () {
+  const results = [];
+  function check(name, cond, detail) {
+    results.push({ name: name, pass: !!cond, detail: detail === undefined ? '' : String(detail) });
+  }
+  const B = window.__ECHO_BOUT__;
+  check('960x540 boot: test hooks present', !!B);
+  if (!B) return { results: results };
+  B.setManual(true);
+  B.setMode('arcade');
+  B.stepFrames(130);
+  B.renderOnce();
+  const tc = document.getElementById('touch-controls');
+  const tcStyle = getComputedStyle(tc);
+  check('v12: touch-controls hidden on desktop 960x540',
+    tcStyle.display === 'none', 'display=' + tcStyle.display);
+  const cvRect = document.getElementById('game').getBoundingClientRect();
+  check('v12: canvas height >= 260px on desktop 960x540',
+    cvRect.height >= 260, 'canvas=' + Math.round(cvRect.width) + 'x' + Math.round(cvRect.height));
+  const ov = B.getOverflow();
+  check('v12: no h-overflow on 960x540', ov.overflowX === false, JSON.stringify(ov));
+  check('v12: no page errors on 960x540', B.errors.length === 0, B.errors.slice(0, 3).join('; '));
+  return { results: results };
+})()
+`;
+
 // Served over HTTP from a subpath (GitHub Pages simulation): verifies the
 // manifest link injection and service-worker offline cache, which are
 // http(s)-only features.
@@ -667,7 +846,7 @@ const HTTP_SUITE = String.raw`
   check('http: service worker registered (offline cache)', swRegs > 0, 'regs=' + swRegs);
   let cacheKeys = [];
   try { cacheKeys = await caches.keys(); } catch (e) { /* ignore */ }
-  check('http: SW cache is echo-bout-v14', cacheKeys.indexOf('echo-bout-v14') !== -1,
+  check('http: SW cache is echo-bout-v15', cacheKeys.indexOf('echo-bout-v15') !== -1,
     JSON.stringify(cacheKeys));
   B.setMode('arcade');
   B.stepFrames(130);
@@ -815,6 +994,19 @@ async function main() {
 
     const mobile = await navigateAndRun(MOBILE_SUITE, 390, 844, true);
     report('MOBILE 390x844' + (HTTP_MODE ? ' (http)' : ' (file://)'), mobile.results);
+
+    if (!HTTP_MODE) {
+      // v12 P2-1 regression suites: desktop short-landscape iframes must NOT
+      // show the touch row (full canvas height); mobile portrait must.
+      const smallDesktop = await navigateAndRun(SMALL_DESKTOP_SUITE, 640, 360, false);
+      report('DESKTOP 640x360 (file://)', smallDesktop.results);
+
+      const desktop960 = await navigateAndRun(DESKTOP_960_SUITE, 960, 540, false);
+      report('DESKTOP 960x540 (file://)', desktop960.results);
+
+      const mobile320 = await navigateAndRun(MOBILE_320_SUITE, 320, 700, true);
+      report('MOBILE 320x700 (file://)', mobile320.results);
+    }
 
     // console/page errors collected browser-side
     if (consoleErrors.length === 0) {

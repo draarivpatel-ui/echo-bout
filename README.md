@@ -23,6 +23,12 @@ This is an AI-assisted entry. All game code in this repo is original and written
 - The **How Echo Learned You** card (v6) surfaces the full adaptation telemetry in 3 lines after every round: your exact move mix, your top habit with the Echo's hard counter, and the precise counter-weights shifted for the next round. Toggle it any time from the HUD. Since v10.1 it stays hidden while the match-end overlay is open, where the Post-Match Adaptation Breakdown card takes over.
 - The title screen runs a **live AI-vs-AI attract-mode skirmish** behind the menu, so the game is alive in the first second. It is silent until your first input and pauses cleanly when you start a match.
 
+## v12 Highlights
+
+- **Desktop iframe canvas-height fix (P2-1)**: the v11 touch-row media query `@media (pointer: coarse), (max-width: 820px)` ignored pointer type and viewport height, so a desktop 640x360 itch.io iframe (fine pointer, short landscape) showed the 152px touch row unconditionally, squeezing the canvas to ~640x72. The query is now `@media (pointer: coarse), (max-width: 820px) and (min-height: 500px)`: desktop short-landscape iframes (640x360, 960x540, 1280x800) with a fine pointer keep the FULL canvas height (>= 260px at 640x360), while mobile portrait phones (320x700, 390x844) and coarse-pointer devices still get the dedicated non-overlapping touch row. A JS fallback in `boot()` adds `.touch-on` to `#app` when `maxTouchPoints > 0`, `ontouchstart` exists, or the user taps with `pointerType === 'touch'`, covering hybrid devices the CSS misses; matching `.touch-on` CSS rules mirror the media-query layout with responsive height variants at the 480px/380px breakpoints.
+- **Regression tests**: `tests/v12.test.js` (12 tests) pins the new media query, the `.touch-on` CSS rules, the JS touch detection, the SW v15 bump, and that all 6 v11 Astra fixes remain intact. The headless-Chromium smoke suite gains a 640x360 desktop fine-pointer suite proving the touch row stays hidden and the canvas renders >= 260px tall.
+- **SW cache bumped to `echo-bout-v15`** (supersedes `echo-bout-v14`; skipWaiting, clients.claim, scoped `echo-bout-` cleanup, synchronous `waitUntil`, and relative iframe-safe paths all preserved).
+
 ## v11 Highlights
 
 - **Truthful reads and breakdown (Astra judge fix 1)**: the habit recorder now counts ONLY accepted moves, driven by the engine's per-frame events, so a rejected input (the classic zero-meter Echo Surge press) can never produce a false "Surge-Spam 100%" diagnosis. An attempted `ECHO READ!` is signaled only when the Echo actually starts the counter action (a swallowed input never fires), each read carries the tracked habit behind it, and "exploited" in the post-match breakdown is reserved strictly for counters that LINKED (a hit, block, tech or parry connected). Displayed counter odds are computed from the active AI level (level 1 rolls 55%, not a promised 95%), and the final round's profile is appended to the adaptation shift separately from the profile that trained the last opponent (R1 -> R2 -> R3 all shown).
@@ -158,7 +164,7 @@ and a clearly marked gold `1` touch button appears while the mode is on.
 - HUD buttons and all 9 touch controls >= 44x44px on mobile with >= 3.5:1 border contrast and visible focus outlines
 - HTML5 Gamepad API support (including LB throw / RB surge)
 - Multi-touch virtual controls on mobile (D-pad + 5-button action pad)
-- PWA: offline-capable via service worker (`echo-bout-v14` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
+- PWA: offline-capable via service worker (`echo-bout-v15` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
 - Fullscreen toggle from the HUD (renderer resizes on `fullscreenchange`)
 - Safe-centered overlays: titles never clip above y=0 at scrollTop 0 on short iframes or narrow phones (v11)
 - Zero external URLs, zero CDN dependencies, zero npm dependencies
@@ -179,7 +185,7 @@ npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge,
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 14 (527 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/hygiene.test.js` 14, `tests/v12.test.js` 12 (539 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run
@@ -196,7 +202,7 @@ src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free), throw/
 src/audio.js          procedural Web Audio SFX (seeded mulberry32 noise, lazy init)
 src/renderer.js       canvas renderer: 3 arenas, layered fighters, HUD + Echo Meter, callouts, FX
 src/app.js            input (keyboard/gamepad/touch/1-button), modes, attract mode, loop, replay, pause
-sw.js                 offline cache echo-bout-v14 (http/https only, navigation-only fallback)
+sw.js                 offline cache echo-bout-v15 (http/https only, navigation-only fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages
