@@ -65,6 +65,7 @@
     this.padPrev = {};
     this.enabled = true;
     this.gameplayActive = null; // set by App: () => true during live play
+    this._touchResets = []; // v15: per-button reset fns so blur/visibilitychange can clear stuck activePointer state
   }
 
   InputManager.prototype.attach = function (target) {
@@ -100,9 +101,25 @@
         self.held.__one = false;
       }
     });
-    target.addEventListener('blur', function () {
+    // v15: single reset path for focus loss. Clears held/justPressed AND
+    // every touch button's activePointer closure (registered via
+    // _touchResets in attachTouch). Without resetting activePointer, a
+    // blur that is not followed by pointercancel (mobile app switch,
+    // notification shade) leaves the button convinced a finger is still
+    // down, so the next press early-returns and is silently ignored.
+    function resetAllInput() {
       self.held = {}; self.justPressed = {};
-    });
+      for (var i = 0; i < self._touchResets.length; i++) self._touchResets[i]();
+    }
+    target.addEventListener('blur', resetAllInput);
+    // v15: visibilitychange catches mobile app-background where window.blur
+    // may not fire. When the page becomes hidden, drop all input state so
+    // nothing stays stuck across the background/foreground boundary.
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) resetAllInput();
+      });
+    }
   };
 
   // Attach multi-touch virtual controls. Each button maps to one action and
@@ -146,6 +163,17 @@
       btn.addEventListener('pointerup', release);
       btn.addEventListener('pointercancel', release);
       btn.addEventListener('pointerleave', release);
+
+      // v15: register a reset so blur/visibilitychange can clear this
+      // button's activePointer and held state even when no pointercancel
+      // or pointerup follows the focus loss.
+      self._touchResets.push(function () {
+        if (activePointer !== null) {
+          activePointer = null;
+          self.held[effectiveAction] = false;
+          btn.classList.remove('tc-active');
+        }
+      });
     });
   };
 
@@ -852,6 +880,11 @@
     this.prePauseState = this.appState;
     this.paused = true;
     this.appState = 'paused';
+    // v15: clear edge-triggered inputs so a press that landed just before
+    // the pause does not fire as a phantom attack on the resume frame.
+    // stepSimulation returns early while paused, so consume() never runs
+    // and justPressed would otherwise accumulate across the pause.
+    this.input.justPressed = {};
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.remove('hidden');
     this.updatePauseButton();
     this.announce('Game paused.');
@@ -863,6 +896,10 @@
     this.paused = false;
     this.appState = this.prePauseState || 'playing';
     this.prePauseState = null;
+    // v15: clear any justPressed that accumulated while paused (keydown /
+    // pointerdown handlers still fire during pause). Without this, every
+    // button pressed during the pause fires at once on the resume frame.
+    this.input.justPressed = {};
     if (this.ui.pauseOverlay) this.ui.pauseOverlay.classList.add('hidden');
     this.updatePauseButton();
     this.announce('Game resumed.');
