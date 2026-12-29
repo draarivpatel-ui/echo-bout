@@ -328,8 +328,8 @@ test('v13: app.js sets combo rank callout on combo events', () => {
 });
 
 // ================================================== SW cache bump
-test('v13: SW cache is echo-bout-v18', () => {
-  assert.ok(swSrc.indexOf("'echo-bout-v18'") !== -1, 'SW cache is echo-bout-v18');
+test('v13: SW cache is echo-bout-v19', () => {
+  assert.ok(swSrc.indexOf("'echo-bout-v19'") !== -1, 'SW cache is echo-bout-v19');
   assert.ok(swSrc.indexOf("'echo-bout-v16'") === -1, 'old v16 cache name gone');
   assert.ok(swSrc.indexOf("'echo-bout-v15'") === -1, 'old v15 cache name gone');
 });

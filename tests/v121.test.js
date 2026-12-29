@@ -164,8 +164,8 @@ test('v12.1: P2-2 canvas height >= 295px at 640x360 with single-row HUD', () => 
 });
 
 // ================================================== SW cache bump
-test('v12.1: SW cache is echo-bout-v18', () => {
-  assert.ok(swSrc.indexOf("'echo-bout-v18'") !== -1, 'SW cache is echo-bout-v18');
+test('v12.1: SW cache is echo-bout-v19', () => {
+  assert.ok(swSrc.indexOf("'echo-bout-v19'") !== -1, 'SW cache is echo-bout-v19');
   assert.ok(swSrc.indexOf("'echo-bout-v16'") === -1, 'old v16 cache name gone');
   assert.ok(swSrc.indexOf("'echo-bout-v15'") === -1, 'old v15 cache name gone');
 });

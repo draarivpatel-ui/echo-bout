@@ -253,7 +253,7 @@ test('v10: index.html disclosure names all 3 jams and keeps AI disclosure honest
     assert.ok(m[1].indexOf(jam) !== -1, 'disclosure names: ' + jam);
   }
   assert.ok(/AI-assisted|AI coding tools/i.test(m[1]), 'AI disclosure present');
-  assert.ok(m[1].indexOf('AI coding tools wrote most of the code and tests under Aariv\'s direction.') !== -1,
+  assert.ok(m[1].indexOf('AI coding tools wrote most of the code and tests under solo human direction.') !== -1,
     'truthful vendor-free disclosure wording (unified with the README since v13.1)');
 });
 
@@ -288,9 +288,9 @@ test('v10: zero eyebrow or subtext above the title (h1 is first in the menu)', (
 });
 
 // ============================================ v10: SW echo-bout-v17
-test('v10: sw.js cache is echo-bout-v18 and v16 is gone', () => {
+test('v10: sw.js cache is echo-bout-v19 and v16 is gone', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v18'") !== -1, 'cache is echo-bout-v18');
+  assert.ok(sw.indexOf("'echo-bout-v19'") !== -1, 'cache is echo-bout-v19');
   assert.ok(sw.indexOf("'echo-bout-v16'") === -1, 'v16 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v15'") === -1, 'v15 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v11'") === -1, 'v11 cache name removed');

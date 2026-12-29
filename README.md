@@ -12,7 +12,7 @@ Repo: https://github.com/draarivpatel-ui/echo-bout
 
 ## AI-Assistance Disclosure
 
-This is an AI-assisted entry. AI coding tools wrote most of the code and tests under Aariv's direction. All game code in this repo is original and written for this jam. No third-party game code, engines, or assets are included. The simulation, AI, renderer, audio, tests, and tooling are all first-party, zero-dependency JavaScript.
+This is an AI-assisted entry. AI coding tools wrote most of the code and tests under solo human direction. All game code in this repo is original and written for this jam. No third-party game code, engines, or assets are included. The simulation, AI, renderer, audio, tests, and tooling are all first-party, zero-dependency JavaScript.
 
 ## The Hook: Reactive Round Ghost
 
@@ -23,13 +23,18 @@ This is an AI-assisted entry. AI coding tools wrote most of the code and tests u
 - The **How Echo Learned You** card (v6) surfaces the full adaptation telemetry in 3 lines after every round: your exact move mix, your top habit with the Echo's hard counter, and the precise counter-weights shifted for the next round. Toggle it any time from the HUD. Since v10.1 it stays hidden while the match-end overlay is open, where the Post-Match Adaptation Breakdown card takes over.
 - The title screen runs a **live AI-vs-AI attract-mode skirmish** behind the menu, so the game is alive in the first second. It is silent until your first input and pauses cleanly when you start a match.
 
+## v13.3 Highlights
+
+- **Personal-name-free AI disclosure (P1-1)**: the menu disclosure, README AI-Assistance Disclosure, and the paste-ready itch.io description now read "AI coding tools wrote most of the code and tests under solo human direction." with no personal name and no AI vendor names, so the entry stays safe for anonymous or judge-blind review. `tests/v133.test.js` pins the unified wording and scans the disclosure for personal names.
+- **Network-first service worker (P2-2)**: `sw.js` previously used a cache-first strategy, so a judge who visited before an update could be served a stale build on their first return visit. All GET requests now try the network first, every 200 response updates the cache, and the cache is only used as a fallback when the network fails (page navigations fall back to the cached HTML shell; other misses get a real network error). SW cache bumped to `echo-bout-v19`. Offline play is unchanged: `tests/v133.test.js` runs the real `sw.js` in a sandboxed harness and verifies an offline reload still serves all 9 precached assets and that fresh network responses win and update the cache when online.
+
 ## v13.2 Highlights
 
 - **Pause button label stays truthful**: pausing and then choosing Restart or Main Menu used to leave the HUD button reading "Resume" while the next bout was running. Every bout now starts with "Pause". SW cache bumped to `echo-bout-v18`.
 
 ## v13.1 Highlights
 
-- **Truthful vendor-free AI disclosure (P1)**: the menu disclosure now reads "AI coding tools wrote most of the code and tests under Aariv's direction.", unified with the README's AI-Assistance Disclosure section, and every AI vendor or model name was purged from the repo (runtime files, tests, scripts, and docs). A repo-wide scan test re-verifies zero hits on every `npm test`.
+- **Truthful vendor-free AI disclosure (P1)**: the menu disclosure now reads "AI coding tools wrote most of the code and tests under solo human direction.", unified with the README's AI-Assistance Disclosure section, and every AI vendor or model name was purged from the repo (runtime files, tests, scripts, and docs). A repo-wide scan test re-verifies zero hits on every `npm test`.
 - **Combo rank callout clears the drill goal box (P2-1)**: the v13 combo rank pill sat exactly where the v11 drill goal box paints (full width, just below the HUD strip, drawn last), so it was hidden during counter-habit drills. `Renderer.prototype.drillGoalRect(t)` now exposes the drill box geometry (pinned against the box actually painted by unit tests), and `drawComboRank` moves the pill to a stable slot below the box (falling back above it on very short canvases) so both stay readable with zero overlap at any canvas size.
 - **Reduced-motion moving sparks fully suppressed (P2-2)**: `addImpactSparks` used to spawn half sparks and `drawImpactSparks` drew every 2nd spark under `prefers-reduced-motion: reduce`, contradicting the README's "suppressed" claim. Both now fully suppress moving impact sparks (zero spawned, nothing drawn, including in-flight sparks when the preference toggles mid-bout); engine hit-spark particles and dust stay thinned. Simulation determinism is untouched (pinned by a snapshot-parity test).
 - **Regression tests**: `tests/v131.test.js` (15 tests) pins the drill-box geometry mirror, combo pill non-overlap across canvas sizes and the whole callout lifetime, on-canvas clamping, zero spark spawn/draw under reduced motion, simulation parity with renderer FX interleaved, the repo-wide vendor-name scan, and the unified disclosure wording.
@@ -193,7 +198,7 @@ and a clearly marked gold `1` touch button appears while the mode is on.
 - HUD buttons and all 9 touch controls >= 44x44px on mobile with >= 3.5:1 border contrast and visible focus outlines
 - HTML5 Gamepad API support (including LB throw / RB surge)
 - Multi-touch virtual controls on mobile (D-pad + 5-button action pad)
-- PWA: offline-capable via service worker (`echo-bout-v18` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
+- PWA: offline-capable via service worker (`echo-bout-v19` cache, network-first with cache fallback, synchronous `waitUntil` cache writes, navigation-only HTML fallback), installable manifest
 - Fullscreen toggle from the HUD (renderer resizes on `fullscreenchange`)
 - Safe-centered overlays: titles never clip above y=0 at scrollTop 0 on short iframes or narrow phones (v11)
 - Zero external URLs, zero CDN dependencies, zero npm dependencies
@@ -214,7 +219,7 @@ npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge,
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 80, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v13.test.js` 38, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/v121.test.js` 20, `tests/v131.test.js` 15, `tests/hygiene.test.js` 14, `tests/v12.test.js` 12 (613 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 80, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v13.test.js` 38, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/v121.test.js` 20, `tests/v131.test.js` 15, `tests/hygiene.test.js` 14, `tests/v12.test.js` 12, `tests/v133.test.js` 10 (623 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run
@@ -231,7 +236,7 @@ src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free), throw/
 src/audio.js          procedural Web Audio SFX (seeded mulberry32 noise, lazy init)
 src/renderer.js       canvas renderer: 3 arenas, layered fighters, HUD + Echo Meter, callouts, FX
 src/app.js            input (keyboard/gamepad/touch/1-button), modes, attract mode, loop, replay, pause
-sw.js                 offline cache echo-bout-v18 (http/https only, navigation-only fallback)
+sw.js                 offline cache echo-bout-v19 (http/https only, network-first with cache fallback, navigation-only HTML fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages
