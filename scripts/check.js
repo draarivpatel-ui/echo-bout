@@ -18,7 +18,7 @@ const JS_FILES = [
   'tests/engine.test.js', 'tests/echo.test.js', 'tests/hygiene.test.js', 'tests/app.test.js',
   'tests/a11y.test.js', 'tests/v6.test.js', 'tests/v7.test.js', 'tests/v8.test.js', 'tests/v9.test.js',
   'tests/v10.test.js', 'tests/v11.test.js', 'tests/v12.test.js', 'tests/v121.test.js', 'tests/v13.test.js',
-  'tests/v131.test.js', 'tests/v133.test.js'
+  'tests/v131.test.js', 'tests/v133.test.js', 'tests/v134.test.js'
 ];
 const RUNTIME_FILES = [
   'index.html', 'styles.css', 'manifest.webmanifest', 'sw.js',

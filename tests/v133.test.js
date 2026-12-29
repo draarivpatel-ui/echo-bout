@@ -1,7 +1,7 @@
 'use strict';
 /* v13.3 regression tests:
  * P1-1: personal-name-free, vendor-free unified AI disclosure.
- * P2-2: network-first service worker (echo-bout-v19) with cache fallback.
+ * P2-2: network-first service worker (echo-bout-v20) with cache fallback.
  * The SW behavioral tests run the real sw.js source inside a node:vm
  * sandbox with mocked caches/fetch/Response, so the actual shipping worker
  * logic is exercised: offline reload serves all 9 precached assets, and
@@ -47,9 +47,10 @@ test('v13.3: disclosure text contains no personal name and no AI vendor names', 
 });
 
 // ------------------------------------------------- P2-2 SW static structure
-test('v13.3: SW cache is echo-bout-v19 and older cache names are gone', () => {
+test('v13.3: SW cache is echo-bout-v20 and older cache names are gone', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v19'") !== -1, 'cache is echo-bout-v19');
+  assert.ok(sw.indexOf("'echo-bout-v20'") !== -1, 'cache is echo-bout-v20');
+  assert.ok(sw.indexOf("'echo-bout-v19'") === -1, 'v19 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v18'") === -1, 'v18 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v17'") === -1, 'v17 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v16'") === -1, 'v16 cache name removed');
@@ -143,8 +144,8 @@ function precacheAssets() {
 test('v13.3: SW install precaches all 9 runtime assets', async () => {
   const h = loadSw(function () { return Promise.reject(new Error('offline')); });
   await dispatchLifeCycle(h, 'install');
-  const store = h.stores.get('echo-bout-v19');
-  assert.ok(store, 'echo-bout-v19 cache created');
+  const store = h.stores.get('echo-bout-v20');
+  assert.ok(store, 'echo-bout-v20 cache created');
   const assets = precacheAssets();
   assert.equal(assets.length, 9, 'precache list has 9 assets');
   for (const a of assets) {
@@ -161,7 +162,7 @@ test('v13.3: online fetch serves the fresh network response and updates the cach
   const resp = await event.respondWithPromise;
   assert.equal(resp.marker, 'fresh:./index.html', 'fresh network response wins over the precached copy');
   await event.waitUntilPromise;
-  const store = h.stores.get('echo-bout-v19');
+  const store = h.stores.get('echo-bout-v20');
   assert.equal(store.get('./index.html').marker, 'fresh:./index.html',
     'cache updated with the fresh 200 response');
 });
@@ -201,13 +202,15 @@ test('v13.3: offline non-navigation miss returns a network error, not HTML', asy
 
 test('v13.3: activate prunes old echo-bout caches only', async () => {
   const h = loadSw(function () { return Promise.reject(new Error('offline')); });
+  h.stores.set('echo-bout-v19', new Map());
   h.stores.set('echo-bout-v18', new Map());
   h.stores.set('echo-bout-v17', new Map());
   h.stores.set('other-app-cache', new Map());
   await dispatchLifeCycle(h, 'install');
   await dispatchLifeCycle(h, 'activate');
+  assert.ok(!h.stores.has('echo-bout-v19'), 'old v19 cache pruned');
   assert.ok(!h.stores.has('echo-bout-v18'), 'old v18 cache pruned');
   assert.ok(!h.stores.has('echo-bout-v17'), 'old v17 cache pruned');
-  assert.ok(h.stores.has('echo-bout-v19'), 'current cache kept');
+  assert.ok(h.stores.has('echo-bout-v20'), 'current cache kept');
   assert.ok(h.stores.has('other-app-cache'), 'other apps caches never touched');
 });

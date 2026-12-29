@@ -180,7 +180,7 @@
     // can see precisely which habits trigger which responses. v11: every
     // displayed odd is the ACTIVE level's real roll chance.
     var weights = [];
-    if ((profile.jumpRatio || 0) > 0.04) weights.push('anti-air+' + pct(Math.min(0.95, 0.35 + 0.2 * lvl)));
+    if ((profile.jumpRatio || 0) > 0.02) weights.push('anti-air+' + pct(Math.min(0.95, 0.35 + 0.2 * lvl)));
     if ((profile.dashJabRatio || 0) > 0.15) weights.push('dash-read+' + pct(Math.min(0.85, 0.3 + 0.25 * lvl)));
     if ((profile.throwRatio || 0) > 0.15) weights.push('throw-tech+' + pct(Math.min(0.95, 0.35 + 0.2 * lvl)));
     if ((profile.specialRatio || 0) > 0.08) weights.push('surge-block+' + pct(1));
@@ -319,7 +319,7 @@
     // --- Habit punishment 1: jump-heavy players get anti-aired -------------
     // If the player jumps often, the Echo pre-arms an anti-air heavy.
     // v11: signaled only when the Echo can actually start the heavy.
-    if (p.jumpRatio > 0.04 && opp.airborne && dist < 130 && !opp.hitConnected) {
+    if (p.jumpRatio > 0.02 && opp.airborne && dist < 130 && !opp.hitConnected) {
       if (canActState(self) && this.rng() < 0.35 + 0.2 * lvl) {
         input.heavy = true;
         this.cooldown = 18;
@@ -349,19 +349,36 @@
 
     // --- Habit punishment 2b: throw-spam players get teched or dashed away -
     // Throws whiff on dashing opponents, so the Echo either dashes out of
-    // grab range or throws back to tech the grab cleanly.
-    if ((p.throwRatio || 0) > 0.15 && opp.state === STATE.ATTACK && opp.move === 'throw' && dist < 80) {
-      if (canActState(self)) {
-        if (this.rng() < 0.35 + 0.2 * lvl) {
-          input.throw = true; // tech attempt: both threw inside the gap
+    // grab range or throws back to tech the grab cleanly. v13.4: the Echo
+    // now techs reliably from the post-grab lock (grabbed + grabTimer > 0)
+    // even while in HITSTUN, and the pre-emptive tech chance is raised so
+    // pure throw-spam can no longer sweep rounds with zero techs.
+    if ((p.throwRatio || 0) > 0.15) {
+      // Post-grab tech: inside the grab lock the defender may press Throw
+      // on any frame with grabTimer remaining, even from HITSTUN.
+      if (self.grabbed && self.grabTimer > 0) {
+        input.throw = true;
+        this.pendingCounter = 'THROW TECH';
+        this.pendingHabit = 'Throw-Spam';
+        return input;
+      }
+      // Pre-emptive answer when the opponent starts a throw in grab range.
+      if (opp.state === STATE.ATTACK && opp.move === 'throw' && dist < 80) {
+        if (canActState(self)) {
+          // v13.4: tech chance raised from 0.35+0.2*lvl to 0.55+0.15*lvl
+          // (70% at L1, 85% at L2, 100% at L3) so throw-spam is reliably
+          // punished; the dash fallback still fires on the remaining rolls.
+          if (this.rng() < 0.55 + 0.15 * lvl) {
+            input.throw = true; // tech attempt: both threw inside the gap
+            this.pendingCounter = 'THROW TECH';
+            this.pendingHabit = 'Throw-Spam';
+            return input;
+          }
+          input.dash = true; // dash carries the Echo out of grab range
           this.pendingCounter = 'THROW TECH';
           this.pendingHabit = 'Throw-Spam';
           return input;
         }
-        input.dash = true; // dash carries the Echo out of grab range
-        this.pendingCounter = 'THROW TECH';
-        this.pendingHabit = 'Throw-Spam';
-        return input;
       }
     }
 
@@ -743,7 +760,7 @@ DrillTracker.prototype.progressText = function () {
     var dist = Math.abs(opp.x - self.x);
     var dirToOpp = opp.x >= self.x ? 1 : -1;
     if (dist > 100) {
-      // Far range: walk in with frequent jumps (builds jumpRatio > 0.04).
+      // Far range: walk in with frequent jumps (builds jumpRatio > 0.02).
       if (dirToOpp === 1) input.right = true; else input.left = true;
       if (frame % 40 < 3) input.up = true;        // jump every ~40f
       if (frame % 64 < 4) input.dash = true;      // periodic dash-ins

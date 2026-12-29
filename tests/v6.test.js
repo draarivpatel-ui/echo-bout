@@ -293,7 +293,7 @@ test('v6: adaptationSummary line 3 shows Echo counter-weights shifted', () => {
   };
   const lines = EchoAI.adaptationSummary(profile);
   assert.ok(lines[2].indexOf('Echo shift:') !== -1, 'line 3 starts with Echo shift: ' + lines[2]);
-  // With jumpRatio 0.10 > 0.04, anti-air weight should appear.
+  // With jumpRatio 0.10 > 0.02, anti-air weight should appear.
   assert.ok(lines[2].indexOf('anti-air') !== -1, 'line 3 includes anti-air: ' + lines[2]);
   // With dashJabRatio 0.5 > 0.15, dash-read weight should appear.
   assert.ok(lines[2].indexOf('dash-read') !== -1, 'line 3 includes dash-read: ' + lines[2]);

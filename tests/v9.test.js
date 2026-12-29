@@ -62,7 +62,7 @@ function throwSpamProfile() {
 
 // A blank/unadapted profile (Round 1 baseline: no habit weights past threshold).
 // All ratios are deliberately below their adaptation thresholds:
-//   jumpRatio < 0.04, dashJabRatio < 0.15, throwRatio < 0.15,
+//   jumpRatio < 0.02, dashJabRatio < 0.15, throwRatio < 0.15,
 //   specialRatio < 0.08, heavyRatio < 0.6, lightRatio < 0.6,
 //   blockRatio < 0.25, attackCadence < 0.8, jumpInRatio < 0.05
 function blankProfile() {
@@ -188,7 +188,7 @@ test('v9: EchoGhost sets pendingCounter=ANTI-AIR on jump-habit anti-air', () => 
   const self = { x: 440, y: 0, state: Engine.STATE.IDLE, meter: 0, facing: 1 };
   const opp = { x: 500, y: 30, state: Engine.STATE.JUMP, airborne: true, hitConnected: false };
   // Run several steps; the anti-air should fire within a few frames given
-  // jumpRatio 0.08 > 0.04 and level 3 (rng < 0.35 + 0.2*3 = 0.95).
+  // jumpRatio 0.08 > 0.02 and level 3 (rng < 0.35 + 0.2*3 = 0.95).
   let found = false;
   for (let i = 0; i < 20 && !found; i++) {
     ai.step(self, opp);
@@ -454,8 +454,8 @@ test('v9: GuidedDemo produces strong jump and dash-jab habits', () => {
     if (self.x < 400) self.x = 400;
   }
   const profile = EchoAI.analyzeHabits(recorder);
-  assert.ok(profile.jumpRatio > 0.04,
-    'jumpRatio ' + profile.jumpRatio.toFixed(3) + ' > 0.04 threshold');
+  assert.ok(profile.jumpRatio > 0.02,
+    'jumpRatio ' + profile.jumpRatio.toFixed(3) + ' > 0.02 threshold');
 });
 
 // ============================================ v9: zero Math.random in src/
@@ -468,9 +468,9 @@ test('v9: zero Math.random() anywhere in src/', () => {
 });
 
 // ============================================ v9: SW cache bumped
-test('v9: sw.js cache is echo-bout-v19 (v16 superseded)', () => {
+test('v9: sw.js cache is echo-bout-v20 (v16 superseded)', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v19'") !== -1, 'sw.js uses echo-bout-v19 cache');
+  assert.ok(sw.indexOf("'echo-bout-v20'") !== -1, 'sw.js uses echo-bout-v20 cache');
   assert.ok(sw.indexOf("'echo-bout-v16'") === -1, 'old v16 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v15'") === -1, 'old v15 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v11'") === -1, 'old v11 cache name removed');
