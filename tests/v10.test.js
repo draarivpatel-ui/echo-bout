@@ -252,8 +252,9 @@ test('v10: index.html disclosure names all 3 jams and keeps AI disclosure honest
   for (const jam of JAMS) {
     assert.ok(m[1].indexOf(jam) !== -1, 'disclosure names: ' + jam);
   }
-  assert.ok(/AI-assisted/i.test(m[1]), 'AI-assisted disclosure present');
-  assert.ok(/AI pair-programmer/i.test(m[1]), 'AI pair-programmer credited');
+  assert.ok(/AI-assisted|AI coding tools/i.test(m[1]), 'AI disclosure present');
+  assert.ok(m[1].indexOf('AI coding tools wrote most of the code and tests under Aariv\'s direction.') !== -1,
+    'truthful vendor-free disclosure wording (unified with the README since v13.1)');
 });
 
 test('v10: package.json description names all 3 target jams', () => {
@@ -404,7 +405,7 @@ function channelLin(c) {
 function luminance(rgb) {
   return 0.2126 * channelLin(rgb[0]) + 0.7152 * channelLin(rgb[1]) + 0.0722 * channelLin(rgb[2]);
 }
-function contrastRatio(a, b) {
+function wcagContrast(a, b) {
   const la = luminance(a);
   const lb = luminance(b);
   const hi = Math.max(la, lb);
@@ -432,7 +433,7 @@ test('v10: adaptation card text colors keep WCAG AA contrast on the card backing
   );
   const colors = ['#eef2ff', '#ffd23e', '#9fe8ff', '#39e6ff'];
   for (const c of colors) {
-    const ratio = contrastRatio(hexRgb(c), backing);
+    const ratio = wcagContrast(hexRgb(c), backing);
     assert.ok(ratio >= 4.5, c + ' on card backing = ' + ratio.toFixed(2) + ':1 (need >= 4.5)');
   }
 });

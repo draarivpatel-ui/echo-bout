@@ -1,5 +1,5 @@
 'use strict';
-/* v11 tests: all 6 Astra High judge fixes (71/100 FIX_REQUIRED read).
+/* v11 tests: all 6 independent judge fixes (71/100 FIX_REQUIRED read).
  *
  * 1. Truthful reads and breakdown: only accepted moves counted (zero-meter
  *    Surge regression), attempted reads signaled only when the counter
@@ -68,7 +68,7 @@ function fakeFighter(x, state, y) {
 
 // ============================================================ fix 1: truthful reads
 test('v11 fix1: zero-meter Surge input is NEVER counted as an accepted move', () => {
-  // The exact Astra regression: one Surge input at fight frame 1 with zero
+  // The exact independent judge regression: one Surge input at fight frame 1 with zero
   // meter. P1 must enter Surge for zero frames and the recorder must count
   // zero attacks, so no false "Surge-Spam 100%" diagnosis is possible.
   const m = new Engine.Match({ roundsToWin: 99, seed: 1 });

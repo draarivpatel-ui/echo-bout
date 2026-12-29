@@ -23,7 +23,7 @@ function channelLin(c) {
 function luminance(rgb) {
   return 0.2126 * channelLin(rgb[0]) + 0.7152 * channelLin(rgb[1]) + 0.0722 * channelLin(rgb[2]);
 }
-function contrastRatio(a, b) {
+function wcagContrast(a, b) {
   const la = luminance(a);
   const lb = luminance(b);
   const hi = Math.max(la, lb);
@@ -59,28 +59,28 @@ test('P0.1: renderer.js defines dark translucent HUD backing rgba(12, 16, 26, 0.
 });
 
 test('P0.1: white HUD text >= 7:1 on backing over the lightest arena sky', () => {
-  const ratio = contrastRatio(hexRgb('#ffffff'), hudBackdrop());
+  const ratio = wcagContrast(hexRgb('#ffffff'), hudBackdrop());
   assert.ok(ratio >= 7, 'white on backing = ' + ratio.toFixed(2) + ':1 (need >= 7)');
 });
 
 test('P0.1: echo profile accent text >= 7:1 on the backing', () => {
-  const ratio = contrastRatio(hexRgb('#39e6ff'), hudBackdrop());
+  const ratio = wcagContrast(hexRgb('#39e6ff'), hudBackdrop());
   assert.ok(ratio >= 7, 'echo accent on backing = ' + ratio.toFixed(2) + ':1 (need >= 7)');
 });
 
 test('P0.1: banner sub-text >= 7:1 on the backing', () => {
-  const ratio = contrastRatio(hexRgb('#ffd23e'), hudBackdrop());
+  const ratio = wcagContrast(hexRgb('#ffd23e'), hudBackdrop());
   assert.ok(ratio >= 7, 'banner sub on backing = ' + ratio.toFixed(2) + ':1 (need >= 7)');
 });
 
 test('P0.1: training readout text >= 7:1 on the backing', () => {
-  const ratio = contrastRatio(hexRgb('#9fe8ff'), hudBackdrop());
+  const ratio = wcagContrast(hexRgb('#9fe8ff'), hudBackdrop());
   assert.ok(ratio >= 7, 'training text on backing = ' + ratio.toFixed(2) + ':1 (need >= 7)');
 });
 
 test('P0.1: low-timer warning color >= 7:1 on the backing', () => {
   assert.ok(lowTimeMatch, 'HUD_LOW_TIME constant found');
-  const ratio = contrastRatio(hexRgb(lowTimeMatch[1]), hudBackdrop());
+  const ratio = wcagContrast(hexRgb(lowTimeMatch[1]), hudBackdrop());
   assert.ok(ratio >= 7, 'low-timer ' + lowTimeMatch[1] + ' on backing = ' +
     ratio.toFixed(2) + ':1 (need >= 7)');
 });
@@ -88,7 +88,7 @@ test('P0.1: low-timer warning color >= 7:1 on the backing', () => {
 test('P0.1: white HUD text >= 7:1 on the backing over every arena sky stop', () => {
   const skies = ['#f7d9a0', '#f2b56b', '#0b1026', '#1b1040', '#2b1d3a', '#6b3a4a'];
   for (const sky of skies) {
-    const ratio = contrastRatio(hexRgb('#ffffff'), hudBackdrop(hexRgb(sky)));
+    const ratio = wcagContrast(hexRgb('#ffffff'), hudBackdrop(hexRgb(sky)));
     assert.ok(ratio >= 7, 'white on backing over ' + sky + ' = ' + ratio.toFixed(2) + ':1');
   }
 });
@@ -114,13 +114,13 @@ test('P0.1: banner backing uses the same dark HUD backing', () => {
 test('P0.1: round-win pips on the backing keep >= 3:1 (non-text UI contrast)', () => {
   const bg = hudBackdrop();
   for (const pip of ['#2f6fed', '#ff5d73']) {
-    const ratio = contrastRatio(hexRgb(pip), bg);
+    const ratio = wcagContrast(hexRgb(pip), bg);
     assert.ok(ratio >= 3, 'filled pip ' + pip + ' on backing = ' + ratio.toFixed(2) + ':1');
   }
   const emptyMatch = rendererSrc.match(/rgba\(255,\s*255,\s*255,\s*(0\.\d+)\)/);
   assert.ok(emptyMatch, 'empty pip alpha found in renderer.js');
   const empty = composite([255, 255, 255], Number(emptyMatch[1]), bg);
-  const ratio = contrastRatio(empty, bg);
+  const ratio = wcagContrast(empty, bg);
   assert.ok(ratio >= 3, 'empty pip (alpha ' + emptyMatch[1] + ') on backing = ' +
     ratio.toFixed(2) + ':1 (need >= 3)');
 });
@@ -135,7 +135,7 @@ test('P1: HUD button border contrast >= 3.5:1 against the bar background', () =>
   assert.ok(m, 'hud-btn border rule found in styles.css');
   const alpha = Number(m[1]);
   const border = composite([57, 230, 255], alpha, PANEL);
-  const ratio = contrastRatio(border, PANEL);
+  const ratio = wcagContrast(border, PANEL);
   assert.ok(ratio >= 3.5, 'border alpha ' + alpha + ' vs panel = ' +
     ratio.toFixed(2) + ':1 (need >= 3.5)');
 });
@@ -147,7 +147,7 @@ test('P1: HUD button border contrast >= 3:1 against its own button background', 
   assert.ok(btnBgMatch, 'hud-btn background rule found');
   const border = composite([57, 230, 255], Number(m[1]), PANEL);
   const btnBg = composite([57, 230, 255], Number(btnBgMatch[1]), PANEL);
-  const ratio = contrastRatio(border, btnBg);
+  const ratio = wcagContrast(border, btnBg);
   assert.ok(ratio >= 3, 'border vs button background = ' + ratio.toFixed(2) + ':1 (need >= 3)');
 });
 
@@ -156,7 +156,7 @@ test('P1: HUD button :focus-visible outline contrast >= 3:1', () => {
   assert.ok(m, 'hud-btn:focus-visible rule found');
   assert.ok(/outline:\s*2px solid var\(--accent\)/.test(m[1]), 'focus outline uses accent color');
   assert.ok(!/outline:\s*none/.test(m[1]), 'focus outline is not suppressed');
-  const ratio = contrastRatio(hexRgb('#39e6ff'), PANEL);
+  const ratio = wcagContrast(hexRgb('#39e6ff'), PANEL);
   assert.ok(ratio >= 3, 'focus outline vs panel = ' + ratio.toFixed(2) + ':1 (need >= 3)');
 });
 

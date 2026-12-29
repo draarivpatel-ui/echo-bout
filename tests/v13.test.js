@@ -215,10 +215,11 @@ test('v13: fighter snapshot includes dashFrame field', () => {
 });
 
 // ================================================== reduced-motion guards
-test('v13: renderer addImpactSparks thins under reduced motion', () => {
+test('v13: renderer addImpactSparks has a reduced-motion guard', () => {
   const m = rendererSrc.match(/Renderer\.prototype\.addImpactSparks\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
   assert.ok(m, 'addImpactSparks method found');
-  assert.ok(/reducedMotion/.test(m[1]), 'respects reducedMotion');
+  assert.ok(/if \(this\.reducedMotion\) return;/.test(m[1]),
+    'early-returns under reducedMotion (moving sparks fully suppressed since v13.1)');
 });
 
 test('v13: renderer triggerHitFlash refuses under reduced motion', () => {

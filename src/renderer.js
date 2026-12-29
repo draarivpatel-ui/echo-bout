@@ -89,9 +89,10 @@
     this.dashTrails = { 1: [], 2: [] }; // glowing afterimage ribbon behind dashes
   }
 
-  // Visual-only accommodation: when set, screen shake is suppressed and
-  // hit-spark particles are drawn thinned out. The simulation (engine.js)
-  // never sees this flag, so physics, hitstop, and RNG stay bit-exact.
+  // Visual-only accommodation: when set, screen shake and renderer-side
+  // moving impact sparks are fully suppressed (engine hit-spark particles
+  // and dust are thinned). The simulation (engine.js) never sees this
+  // flag, so physics, hitstop, and RNG stay bit-exact.
   Renderer.prototype.setReducedMotion = function (on) {
     this.reducedMotion = !!on;
     if (this.reducedMotion) {
@@ -122,8 +123,11 @@
   // v13: spawn directional spark burst lines at an impact point. Visual only;
   // all randomness comes from the renderer's seeded RNG. Direction biases the
   // spray along the strike vector so clean hits and parries read directionally.
+  // v13.1: moving sparks are FULLY suppressed (not thinned) under reduced
+  // motion, matching the README's "suppressed" claim: zero sparks spawn.
   Renderer.prototype.addImpactSparks = function (x, y, dir, color, count) {
-    var n = this.reducedMotion ? Math.ceil((count || 8) / 2) : (count || 8);
+    if (this.reducedMotion) return; // vestibular accommodation: zero moving sparks
+    var n = count || 8;
     for (var i = 0; i < n; i++) {
       if (this.impactSparks.length >= 48) break;
       var spread = (this.fxRng() - 0.5) * 1.6;
@@ -205,6 +209,36 @@
   Renderer.prototype.clearDrillGoal = function () {
     this.drillGoal = null;
     this.drillProgress = '';
+  };
+
+  // v13.1 P2-1: screen-space rect of the drill goal box. Mirrors the geometry
+  // in drawDrillGoal exactly (same fonts, wrap width, and placement clamps) so
+  // other screen-space callouts can position clear of the box. Returns null
+  // when no drill goal is active. The v13.1 unit tests pin this rect against
+  // the box drawDrillGoal actually paints, so the two can never drift apart.
+  Renderer.prototype.drillGoalRect = function (t) {
+    var g = this.drillGoal;
+    if (!g) return null;
+    var ctx = this.ctx;
+    var dpr = this.dpr || 1;
+    var pad = Math.max(10 * dpr, t.w * 0.02);
+    var maxW = t.w - pad * 2;
+    var titleFont = Math.max(12 * dpr, t.h * 0.024);
+    var goalFont = Math.max(11 * dpr, t.h * 0.020);
+    var progFont = Math.max(12 * dpr, t.h * 0.022);
+    var lineGap = 4 * dpr;
+    ctx.font = '800 ' + titleFont + 'px system-ui, sans-serif';
+    var titleLines = this.wrapText(g.title, maxW - 16 * dpr);
+    ctx.font = '600 ' + goalFont + 'px system-ui, sans-serif';
+    var goalLines = this.wrapText(g.goal, maxW - 16 * dpr);
+    var contentH = titleLines.length * (titleFont + lineGap) +
+      goalLines.length * (goalFont + lineGap) + (progFont + lineGap);
+    var boxH = contentH + 12 * dpr;
+    var minY = (this.hudStripBottom || 0) + 4 * dpr;
+    var y = t.h * 0.19;
+    if (y < minY) y = minY;
+    if (y + boxH > t.h - 4 * dpr) y = Math.max(4 * dpr, t.h - boxH - 4 * dpr);
+    return { x: pad, y: y, w: maxW, h: boxH };
   };
 
   // World (960 wide) -> canvas transform. Ground line sits at 82% height.
@@ -421,14 +455,15 @@
   };
 
   // v13: renderer-side directional impact spark lines. Drawn as short bright
-  // streaks that fly along the strike vector and fade. Thinned under reduced
-  // motion (every 2nd spark). Purely visual; the engine particle array and
-  // RNG stream are never touched.
+  // streaks that fly along the strike vector and fade. v13.1: fully suppressed
+  // under reduced motion (nothing is drawn, including sparks already in flight
+  // when the preference toggles mid-bout). Purely visual; the engine particle
+  // array and RNG stream are never touched.
   Renderer.prototype.drawImpactSparks = function () {
+    if (this.reducedMotion) return; // moving sparks fully suppressed
     var ctx = this.ctx;
-    var step = this.reducedMotion ? 2 : 1;
     ctx.lineCap = 'round';
-    for (var i = 0; i < this.impactSparks.length; i += step) {
+    for (var i = 0; i < this.impactSparks.length; i++) {
       var sp = this.impactSparks[i];
       var alpha = Math.max(0, sp.life / sp.maxLife);
       ctx.globalAlpha = alpha;
@@ -1378,7 +1413,10 @@
   // Drawn in the arena margin just below the top HUD strip, centered, on a
   // dark backing pill for >= 7:1 contrast. Never collides with the 1-row HUD
   // (placed below hudStripBottom) and never shrinks the canvas. Rises and
-  // fades over its lifetime; static fade under reduced motion.
+  // fades over its lifetime; static fade under reduced motion. v13.1: while
+  // a counter-habit drill goal box is on screen, the pill moves clear of it
+  // (stable slot below the box, or above it on very short canvases) so both
+  // stay readable with zero overlap.
   Renderer.prototype.drawComboRank = function (t) {
     if (!this.comboRankText || this.comboRankFrames <= 0) return;
     var ctx = this.ctx;
@@ -1386,9 +1424,31 @@
     var fontSize = Math.max(14 * dpr, t.h * 0.032);
     var alpha = Math.min(1, this.comboRankFrames / 10);
     var rise = this.reducedMotion ? 0 : (40 - this.comboRankFrames) * 0.3 * dpr;
-    var y = (this.hudStripBottom || t.h * 0.14) + fontSize + 6 * dpr + rise;
-    // Clamp so the callout never runs off the bottom on short canvases.
-    if (y > t.h - 8 * dpr) y = t.h - 8 * dpr;
+    var y;
+    var drill = this.drillGoalRect(t);
+    if (drill) {
+      // v13.1 P2-1: the drill goal box spans the full canvas width just below
+      // the HUD strip and is painted last, so the combo rank pill moves clear
+      // of it: a stable slot BELOW the box (rise drift is dropped while a
+      // drill is active so the slot holds for the whole lifetime), falling
+      // back to above the box on very short canvases. Both stay readable
+      // with zero overlap.
+      var gap = 6 * dpr;
+      var belowY = drill.y + drill.h + gap + fontSize + 4 * dpr;
+      var aboveY = drill.y - gap - 6 * dpr;
+      var hudBottom = this.hudStripBottom || 0;
+      if (belowY + 6 * dpr <= t.h - 2 * dpr) {
+        y = belowY;
+      } else if (aboveY - fontSize - 4 * dpr >= hudBottom + 2 * dpr) {
+        y = aboveY;
+      } else {
+        y = t.h - 8 * dpr; // pathological short canvas: pin to the bottom
+      }
+    } else {
+      y = (this.hudStripBottom || t.h * 0.14) + fontSize + 6 * dpr + rise;
+      // Clamp so the callout never runs off the bottom on short canvases.
+      if (y > t.h - 8 * dpr) y = t.h - 8 * dpr;
+    }
     ctx.font = '900 ' + fontSize + 'px system-ui, sans-serif';
     ctx.textAlign = 'center';
     var tw = ctx.measureText(this.comboRankText).width;

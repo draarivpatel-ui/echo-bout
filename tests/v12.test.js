@@ -167,7 +167,7 @@ test('v12: zero em/en dashes in changed files', () => {
   }
 });
 
-test('v12: all 6 v11 Astra fixes remain intact (touch row still works on mobile)', () => {
+test('v12: all 6 v11 independent judge fixes remain intact (touch row still works on mobile)', () => {
   // The dedicated row layout properties are preserved inside the new query.
   assert.ok(/#stage-wrap \{ flex-direction: column; \}/.test(cssSrc),
     'fix3: stage wrap column layout preserved');

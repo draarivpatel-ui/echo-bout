@@ -418,8 +418,8 @@ const DESKTOP_SUITE = String.raw`
   ov = B.getOverflow();
   check('layout: game no h-overflow @1280x800', ov.overflowX === false, JSON.stringify(ov));
 
-  // ===================== v11: Astra judge fixes (browser proof) =====================
-  // fix1: zero-meter Surge input is never counted (the exact Astra regression)
+  // ===================== v11: independent judge fixes (browser proof) =====================
+  // fix1: zero-meter Surge input is never counted (the exact independent judge regression)
   B.setMode('arcade');
   B.stepFrames(130);
   B.debugSetMeter(1, 0);
