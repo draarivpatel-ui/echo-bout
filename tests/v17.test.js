@@ -265,8 +265,8 @@ test('v17: fighterScale formula produces expected values', () => {
 
 // ================================================== SW version bump
 
-test('v17: SW cache is echo-bout-v24 and v23 is gone', () => {
-  assert.ok(swSrc.indexOf("'echo-bout-v24'") !== -1, 'cache is echo-bout-v24');
+test('v17: SW cache is echo-bout-v25 and v23 is gone', () => {
+  assert.ok(swSrc.indexOf("'echo-bout-v25'") !== -1, 'cache is echo-bout-v25');
   assert.ok(swSrc.indexOf("'echo-bout-v23'") === -1, 'old v23 cache name gone');
 });
 

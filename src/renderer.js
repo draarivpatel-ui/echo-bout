@@ -127,6 +127,7 @@
   // animation is suppressed under reduced motion (static fade instead).
   Renderer.prototype.addCallout = function (text, color, frames) {
     var f = frames || 50;
+    this.callouts = this.callouts.filter(function (c) { return c.text !== text; });
     this.callouts.push({ text: text, color: color || '#ffd23e', frames: f, maxFrames: f });
     if (this.callouts.length > 4) this.callouts.shift();
   };
@@ -189,8 +190,11 @@
     // ResizeObserver in app.js re-invokes this whenever the box changes,
     // e.g. when the mobile touch row appears), so a stale buffer is never
     // crammed into a smaller box.
-    this.canvas.width = Math.max(1, Math.round(rect.width * dpr));
-    this.canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    // Assigning even an unchanged dimension clears the current frame.
+    var width = Math.max(1, Math.round(rect.width * dpr));
+    var height = Math.max(1, Math.round(rect.height * dpr));
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
   };
 
   // v11: advance paint-independent visual timers by ONE simulation tick.
@@ -252,13 +256,14 @@
     return { x: pad, y: y, w: maxW, h: boxH };
   };
 
-  // World (960 wide) -> canvas transform. Ground line sits at 82% height.
+  // Start with the entire 960-unit stage visible.
   Renderer.prototype.worldTransform = function () {
-    var ctx = this.ctx;
     var w = this.canvas.width;
     var h = this.canvas.height;
     var scale = w / Engine.STAGE_WIDTH;
-    var groundY = h * 0.82;
+    // Leave room below the feet for the hint and habit rows, even in a
+    // short embed. Keep the floor fixed as the hint text rotates.
+    var groundY = Math.max(h * 0.74, Math.min(h * 0.82, h - 80 * this.dpr));
     // v17: dynamic fighter presence scale. Below 500 CSS px canvas height
     // (the 640x360 itch.io iframe), fighters render up to 1.3x larger
     // anchored at the feet so they read clearly on small screens. At
@@ -267,8 +272,23 @@
     // simulation snapshot sequence is bit-identical regardless.
     var cssH = h / (this.dpr || 1);
     this.fighterScale = cssH >= 500 ? 1 : Math.min(1.3, 1 + (500 - cssH) / 500 * 0.6);
-    ctx.setTransform(scale, 0, 0, scale, 0, groundY);
-    return { scale: scale, groundY: groundY, w: w, h: h };
+    return { scale: scale, groundY: groundY, w: w, h: h, offsetX: 0 };
+  };
+
+  // Follow the midpoint in portrait. A fixed close-range width keeps the
+  // camera steady during an exchange. Pull back only for wider spacing.
+  // Use one transform for the stage, hitboxes, sparks and fighter art.
+  Renderer.prototype.frameBout = function (snap, t) {
+    if (!snap || t.w >= t.h || this.reducedMotion) return;
+    var left = Math.min(snap.p1.x, snap.p2.x);
+    var right = Math.max(snap.p1.x, snap.p2.x);
+    var span = Math.max(340, right - left + 100);
+    // Leave headroom at the apex of a jump on near-square screens.
+    t.scale = Math.max(t.scale, Math.min(t.w / span, t.h / 480));
+    var center = (left + right) / 2;
+    var minX = t.w - Engine.STAGE_WIDTH * t.scale;
+    t.offsetX = Math.max(minX, Math.min(0, t.w / 2 - center * t.scale));
+    t.groundY = Math.min(t.groundY, t.h * 0.76);
   };
 
   // v17: translate to a fighter's feet and apply the presence scale. All
@@ -315,7 +335,8 @@
       this.shakeFrames--;
       if (this.shakeFrames <= 0) this.shakeIntensity = 0;
     }
-    this.worldTransform();
+    this.frameBout(snap, t);
+    ctx.setTransform(t.scale, 0, 0, t.scale, t.offsetX, t.groundY);
     if (sx !== 0 || sy !== 0) ctx.translate(sx, sy);
     this.drawFarDecor(arena);
     this.drawGround(arena);
@@ -711,7 +732,7 @@
     h *= this.fighterScale;
     // World -> screen (device px): x * scale, groundY - (y + h) * scale.
     var scale = t.scale;
-    var sx = ghost.x * scale;
+    var sx = t.offsetX + ghost.x * scale;
     var sy = t.groundY - (ghost.y + h) * scale;
     var dpr = this.dpr || 1;
     var fontSize = Math.max(12 * dpr, t.h * 0.026);
@@ -719,9 +740,11 @@
     ctx.font = '900 ' + fontSize + 'px system-ui, sans-serif';
     ctx.textAlign = 'center';
     var tw = ctx.measureText(label).width;
-    var cx = Math.max(tw / 2 + 10, Math.min(t.w - tw / 2 - 10, sx));
+    var cx = Math.max(tw / 2 + 11 * dpr, Math.min(t.w - tw / 2 - 11 * dpr, sx));
     var rise = this.reducedMotion ? 0 : (1 - remaining / total) * -6 * dpr;
-    var baseY = sy - 8 * dpr + rise;
+    // A crouching Echo can be directly beside a standing opponent.
+    var head = t.groundY - Engine.STAND_HEIGHT * this.fighterScale * scale;
+    var baseY = Math.min(sy, head) - 22 * dpr + rise;
     ctx.globalAlpha = Math.min(1, remaining / 8);
     // Dark backing strip keeps >= 7:1 contrast on every arena.
     ctx.fillStyle = HUD_BACKING;
@@ -1272,13 +1295,12 @@
     var meterY = y + barH + 4;
     var labelY = meterY + meterH + Math.max(13, t.h * 0.024);
     var pipY = labelY + Math.max(18, t.h * 0.03);
-    var pipY2 = pipY + 14;
+    var compact = t.h < 400 * this.dpr && w > 480 * this.dpr;
+    var pipY2 = compact ? pipY - 4 : pipY + 14;
+    var pipPad = compact ? 34 : 0;
 
-    // Full-width backing strip behind the entire top HUD row (health bars,
-    // Echo Meter bars, fighter labels, timer, round counter, round-win pips,
-    // combo counters). Fighters never enter this band: they stand at 82%
-    // height and peak near 44% on a jump.
-    var stripBottom = pipY2 + 5 + 10;
+    // Compact embeds place pips alongside the round number to leave jump room.
+    var stripBottom = pipY2 + 5 + (compact ? 7 : 10);
     ctx.fillStyle = HUD_BACKING;
     ctx.fillRect(0, 0, w, stripBottom);
     ctx.fillStyle = HUD_BORDER;
@@ -1318,7 +1340,7 @@
       ctx.globalAlpha = 1;
     }
 
-    healthBar(pad, snap.p1.health, snap.p1.meter, false, 'P1  YOU', '#2f6fed', false);
+    healthBar(pad, snap.p1.health, snap.p1.meter, false, this.playerLabel || 'P1  YOU', '#2f6fed', false);
     healthBar(w - pad - barW, snap.p2.health, snap.p2.meter, true,
       this.mode === 'arcade' && this.arenaIndex > 0 ? 'ECHO GHOST' : 'P2',
       '#8a4dff', this.mode === 'arcade' && this.arenaIndex > 0);
@@ -1331,12 +1353,12 @@
     for (var i = 0; i < 2; i++) {
       // P1 pips march left from center (rightmost pip nearest the timer).
       ctx.beginPath();
-      ctx.arc(w / 2 - 22 - i * 22, pipY2, 5, 0, Math.PI * 2);
+      ctx.arc(w / 2 - 22 - pipPad - i * 22, pipY2, 5, 0, Math.PI * 2);
       ctx.fillStyle = i < snap.wins[1] ? '#2f6fed' : 'rgba(255,255,255,0.35)';
       ctx.fill();
       // P2 pips march right from center (leftmost pip nearest the timer).
       ctx.beginPath();
-      ctx.arc(w / 2 + 22 + i * 22, pipY2, 5, 0, Math.PI * 2);
+      ctx.arc(w / 2 + 22 + pipPad + i * 22, pipY2, 5, 0, Math.PI * 2);
       ctx.fillStyle = i < snap.wins[2] ? '#ff5d73' : 'rgba(255,255,255,0.35)';
       ctx.fill();
     }
@@ -1367,11 +1389,11 @@
     if (this.echoProfileText) {
       var echoFont = Math.max(11, t.h * 0.021);
       ctx.font = '600 ' + echoFont + 'px system-ui, sans-serif';
-      var echoW = ctx.measureText(this.echoProfileText).width;
+      var echoW = Math.min(ctx.measureText(this.echoProfileText).width, w - pad * 2 - 24);
       this.hudPill(w / 2 - echoW / 2 - 12, t.h * 0.975 - echoFont - 5, echoW + 24, echoFont + 14, 7);
       ctx.fillStyle = '#39e6ff';
       ctx.textAlign = 'center';
-      ctx.fillText(this.echoProfileText, w / 2, t.h * 0.975);
+      ctx.fillText(this.echoProfileText, w / 2, t.h * 0.975, echoW);
     }
 
     // v9: compact live Habit-Lock indicator. Shown when the Echo Ghost has
@@ -1433,13 +1455,18 @@
   // callout timing is deterministic per sim tick rather than per paint.
   Renderer.prototype.drawCallouts = function (t) {
     var ctx = this.ctx;
-    for (var i = 0; i < this.callouts.length; i++) {
+    // Keep the latest event below the round pips. Rapid techs should
+    // refresh a single label instead of stacking copies over the timer.
+    var fontSize = Math.max(16 * this.dpr, t.h * 0.038);
+    var gap = fontSize + 17 * this.dpr;
+    var slots = Math.max(1, Math.floor((t.h * 0.4 - this.hudStripBottom) / gap));
+    var row = 0;
+    for (var i = this.callouts.length - 1; i >= 0 && row < slots; i--) {
       var c = this.callouts[i];
       if (c.frames <= 0) continue;
       var alpha = Math.min(1, c.frames / 12);
-      var rise = this.reducedMotion ? 0 : (c.maxFrames - c.frames) * 0.4;
-      var fontSize = Math.max(18, t.h * 0.038);
-      var y = t.h * 0.30 - i * Math.max(24, t.h * 0.042) - rise;
+      var rise = this.reducedMotion ? 0 : Math.min(5, (c.maxFrames - c.frames) * 0.4);
+      var y = this.hudStripBottom + fontSize + (10 - rise) * this.dpr + row++ * gap;
       ctx.globalAlpha = alpha;
       ctx.textAlign = 'center';
       ctx.font = '900 ' + fontSize + 'px system-ui, sans-serif';
@@ -1464,7 +1491,7 @@
     var total = 3;
     var progress = 1 - this.hitFlashFrames / total;
     var scale = t.scale;
-    var sx = this.hitFlashX * scale;
+    var sx = t.offsetX + this.hitFlashX * scale;
     var sy = t.groundY - this.hitFlashY * scale;
     var radius = (20 + progress * 30) * scale;
     var alpha = Math.max(0, 1 - progress * 1.5) * 0.55;
@@ -1592,7 +1619,7 @@
       // v17: scale the height so the prompt stays above the scaled fighter.
       h *= this.fighterScale;
       var scale = t.scale;
-      var sx = f.x * scale;
+      var sx = t.offsetX + f.x * scale;
       var sy = t.groundY - (f.y + h) * scale;
       var fontSize = Math.max(12 * dpr, t.h * 0.028);
       // Deterministic blink: 6-frame tech window means ~10 blinks at 60fps.

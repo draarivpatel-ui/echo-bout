@@ -183,6 +183,8 @@
   // odds are computed from that level's real roll chances inside
   // EchoGhost.prototype.step, so the card never promises 95%/85% when the
   // active level rolls 55%. Defaults to level 1 (the most conservative).
+  function throwTechChance(level) { return 0.55 + 0.15 * level; }
+
   function pct(v) { return Math.round((v || 0) * 100) + '%'; }
 
   function adaptationSummary(profile, level) {
@@ -219,7 +221,7 @@
     var weights = [];
     if ((profile.jumpRatio || 0) > 0.02) weights.push('anti-air+' + pct(Math.min(0.95, 0.35 + 0.2 * lvl)));
     if ((profile.dashJabRatio || 0) > 0.15) weights.push('dash-read+' + pct(Math.min(0.85, 0.3 + 0.25 * lvl)));
-    if ((profile.throwRatio || 0) > 0.15) weights.push('throw-tech+' + pct(Math.min(0.95, 0.35 + 0.2 * lvl)));
+    if ((profile.throwRatio || 0) > 0.15) weights.push('throw-tech+' + pct(throwTechChance(lvl)));
     if ((profile.specialRatio || 0) > 0.08) weights.push('surge-block+' + pct(1));
     if ((profile.blockRatio || 0) > 0.25) weights.push('pressure+' + pct(Math.min(1, profile.blockRatio)));
     if ((profile.attackCadence || 0) > 0.8) weights.push('whiff-punish+' + pct(Math.min(0.9, 0.25 + profile.attackCadence * 0.18 + 0.15 * lvl)));
@@ -405,7 +407,7 @@
           // v13.4: tech chance raised from 0.35+0.2*lvl to 0.55+0.15*lvl
           // (70% at L1, 85% at L2, 100% at L3) so throw-spam is reliably
           // punished; the dash fallback still fires on the remaining rolls.
-          if (this.rng() < 0.55 + 0.15 * lvl) {
+          if (this.rng() < throwTechChance(lvl)) {
             input.throw = true; // tech attempt: both threw inside the gap
             this.pendingCounter = 'THROW TECH';
             this.pendingHabit = 'Throw-Spam';
@@ -803,27 +805,28 @@ DrillTracker.prototype.progressText = function () {
     this.scriptFrame = 0;
   }
 
-  // Scripted player-side input for the exhibition (deterministic pseudo-aggro).
-  // v9: produces strong, predictable jump-in and dash-jab habits so the Echo
-  // Ghost's adapted counters (anti-air, parry-read) fire visibly in Round 2+,
-  // making the ECHO READ! telegraph unmistakable for judges within seconds.
-  GuidedDemo.prototype.playerInput = function (self, opp, frame) {
+  // Only P1 is scripted. Repeat the same grab-heavy approach against the
+  // sparring partner and the trained Echo, then switch to longer strikes.
+  // The normal recorder, read cooldown and combat events decide the outcome.
+  GuidedDemo.prototype.playerInput = function (self, opp, frame, round) {
     var input = blankInput();
     var dist = Math.abs(opp.x - self.x);
-    var dirToOpp = opp.x >= self.x ? 1 : -1;
-    if (dist > 100) {
-      // Far range: walk in with frequent jumps (builds jumpRatio > 0.02).
-      if (dirToOpp === 1) input.right = true; else input.left = true;
-      if (frame % 40 < 3) input.up = true;        // jump every ~40f
-      if (frame % 64 < 4) input.dash = true;      // periodic dash-ins
-    } else {
-      // Close range: dash-jab strings (dash then light within 14f builds
-      // dashJabRatio > 0.15) plus frequent jumps for the anti-air read.
-      if (frame % 36 < 2) input.dash = true;
-      else if (frame % 36 >= 2 && frame % 36 < 5) input.light = true;
-      if (frame % 44 < 3) input.up = true;        // jump every ~44f
-      if ((self.meter || 0) >= Engine.SPECIAL_COST && frame % 150 < 2) input.special = true;
-      if (frame % 90 < 2) input.heavy = true;
+    var mixUp = round === 3;
+    var beat = frame % 36;
+    if (opp.x >= self.x) input.right = true;
+    else input.left = true;
+    if (frame % 180 < 6) {
+      input.up = true;
+    } else if (self.airborne && dist < 75 && self.vy < 0) {
+      input.light = true;
+    } else if (!mixUp && dist <= 56 && !opp.airborne && beat < 21) {
+      input.throw = true;
+    } else if (mixUp ? dist < 78 : dist <= 56 && beat >= 26) {
+      if (self.meter >= Engine.SPECIAL_COST) input.special = true;
+      else if (frame % 90 < 45) input.heavy = true;
+      else input.light = true;
+    } else if (dist > 115 && frame % 40 === 12) {
+      input.dash = true;
     }
     return input;
   };

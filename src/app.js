@@ -379,6 +379,7 @@
     this.attractAI2 = new EchoAI.SparringAI(6160);
     this.attractActive = true;
     this.renderer.mode = 'arcade';
+    this.renderer.playerLabel = 'P1';
     this.renderer.setArena(1); // Neon Dojo: dark sky keeps the title readable
     this.renderer.echoProfileText = '';
     this.snap = this.attractMatch.snapshot();
@@ -562,7 +563,7 @@
     this.hintTimer = 0;
     this.currentHint = this.round1Hints[0];
     this.renderer.controlHintText = this.currentHint;
-    this.renderer.setBanner('GUIDED DEMO', 'Deterministic AI vs Echo exhibition', 110);
+    this.renderer.setBanner('GUIDED DEMO', 'Watch Blue repeat close throws.', 110);
     this.hideMenu();
     this.snap = this.match.snapshot();
     this.announce('Guided demo match started. Round 1.');
@@ -854,6 +855,7 @@
   };
 
   App.prototype.hideMenu = function () {
+    if (this.renderer) this.renderer.playerLabel = this.mode === 'demo' ? 'BLUE' : 'P1  YOU';
     if (this.ui.menu) this.ui.menu.classList.add('hidden');
     if (this.ui.hud) this.ui.hud.classList.remove('hidden');
     if (this.ui.overlay) this.ui.overlay.classList.add('hidden');
@@ -931,7 +933,7 @@
     var p1 = this.input.consume();
     var p2;
     if (this.mode === 'demo' && this.demo) {
-      p1 = this.demo.playerInput(this.match.p1, this.match.p2, this.match.roundFrame);
+      p1 = this.demo.playerInput(this.match.p1, this.match.p2, this.match.roundFrame, this.match.round);
       p2 = this.ai.step(this.match.p2, this.match.p1);
     } else if (this.ai) {
       p2 = this.ai.step(this.match.p2, this.match.p1);
@@ -1071,7 +1073,10 @@
         // Rotate every 180 frames (3 seconds) so a judge learns guard types,
         // throw tech, and parry timing without opening the controls panel.
         this.hintTimer++;
-        if (this.hintTimer >= 180) {
+        if (this.mode === 'demo') {
+          this.currentHint = 'Close throws landed by Blue: ' + this.snap.stats.p1Throws;
+          this.renderer.controlHintText = this.currentHint;
+        } else if (this.hintTimer >= 180) {
           this.hintTimer = 0;
           var idx = this.round1Hints.indexOf(this.currentHint);
           this.currentHint = this.round1Hints[(idx + 1) % this.round1Hints.length];
@@ -1140,6 +1145,10 @@
         this.renderer.addCallout('PARRY!', '#ffe14d', 50);
       } else if (cev.type === 'throwTech') {
         this.renderer.addCallout('THROW TECH!', '#9fe8ff', 60);
+        if (this.mode === 'demo' && this.snap.round === 2) {
+          var escapes = this.snap.stats.p2Techs - this.demo.techBaseline;
+          if (escapes > 0) this.renderer.echoProfileText = 'Throws escaped by Echo: ' + escapes;
+        }
       } else if (cev.type === 'special') {
         this.renderer.addCallout('ECHO SURGE!', '#39e6ff', 55);
       }
@@ -1261,6 +1270,7 @@
   App.prototype.updateEchoCard = function () {
     if (!this.echoProfile) { this.echoCardLines = null; return; }
     this.echoCardLines = EchoAI.adaptationSummary(this.echoProfile, this.echoLevel);
+    if (this.mode === 'demo') this.echoCardLines[0] = this.echoCardLines[0].replace(/^You:/, 'Blue:');
     var ids = ['echo-card-line1', 'echo-card-line2', 'echo-card-line3'];
     for (var i = 0; i < ids.length; i++) {
       var el = document.getElementById(ids[i]);
@@ -1381,7 +1391,7 @@
     if (!this.match) return '';
     var snap = this.match.snapshot();
     var w = snap.matchWinner;
-    var result = w === 1 ? 'YOU WIN' : (w === 2 ? 'ECHO GHOST WINS' : 'DRAW');
+    var result = w === 1 ? (this.mode === 'demo' ? 'BLUE WINS' : 'YOU WIN') : (w === 2 ? 'ECHO GHOST WINS' : 'DRAW');
     var lines = [
       'Echo Bout Match Result: ' + result,
       'Final Score: ' + snap.wins[1] + ' - ' + snap.wins[2],
@@ -1593,6 +1603,14 @@
     this.hintTimer = 0;
     this.renderer.controlHintText = '';
     this.updateHabitLock();
+    if (this.mode === 'demo') {
+      // Keep the measured habit lock. Use the second line to explain the
+      // tactic while it happens, including when a counter misses.
+      this.demo.techBaseline = this.match.stats.p2Techs;
+      this.renderer.echoProfileText = nextRound === 2
+        ? 'Watch Echo try to break the same throws.'
+        : 'Blue switches to strikes from farther out.';
+    }
     var arenaName = this.renderer.arena().name;
     this.renderer.setBanner('ROUND ' + nextRound, arenaName + (this.echoProfile ? ': Echo Ghost' : ''), 110);
     this.announce('Round ' + nextRound + ' on ' + arenaName + '.');
@@ -1633,13 +1651,14 @@
     this.counterDrill = breakdown.drill;
     this.updateAdaptationCard();
     var w = this.match.matchWinner;
-    var text = w === 1 ? 'YOU WIN' : (w === 2 ? (this.mode === 'demo' ? 'ECHO WINS' : 'ECHO GHOST WINS') : 'DRAW');
+    var text = w === 1 ? (this.mode === 'demo' ? 'BLUE WINS' : 'YOU WIN') : (w === 2 ? (this.mode === 'demo' ? 'ECHO WINS' : 'ECHO GHOST WINS') : 'DRAW');
     this.renderer.setBanner(text, this.echoDisplay, 100000);
-    var spoken = w === 1 ? 'You win the match.' :
+    var spoken = w === 1 ? (this.mode === 'demo' ? 'Blue wins the match.' : 'You win the match.') :
       (w === 2 ? 'The Echo ghost wins the match.' : 'The match is a draw.');
     this.announce('Match over. ' + spoken + ' Final score ' + this.match.wins[1] + ' to ' + this.match.wins[2] + '.');
     if (this.ui.overlay) {
       this.ui.overlay.classList.remove('hidden');
+      this.ui.overlay.scrollTop = 0;
       if (this.ui.overlayTitle) this.ui.overlayTitle.textContent = text;
       // v11: the sub line keeps only the final score; the profile display
       // and result it used to repeat are already on the title and cards.

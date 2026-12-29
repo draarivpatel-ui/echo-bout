@@ -387,6 +387,11 @@ const DESKTOP_SUITE = String.raw`
   check('demo: echo counter-profile displayed', (B.getEchoDisplay() || '').indexOf('Adapting to:') === 0,
     B.getEchoDisplay());
 
+  check('demo: repeated throws lead to a linked tech and a playable drill',
+    B.getReadLog().some(r => r.kind === 'THROW TECH' && r.habit === 'Throw-Spam' && r.linked) &&
+    B.getCounterDrill() && B.getCounterDrill().habit === 'Throw-Spam',
+    JSON.stringify(B.getAdaptationLines()));
+
   // --- Echo Arcade: adaptation across all three arenas ---
   B.setMode('arcade');
   B.setInjectedInput(function (p1, p2, f) {
@@ -846,7 +851,7 @@ const HTTP_SUITE = String.raw`
   check('http: service worker registered (offline cache)', swRegs > 0, 'regs=' + swRegs);
   let cacheKeys = [];
   try { cacheKeys = await caches.keys(); } catch (e) { /* ignore */ }
-  check('http: SW cache is echo-bout-v19', cacheKeys.indexOf('echo-bout-v19') !== -1,
+  check('http: SW cache is echo-bout-v25', cacheKeys.indexOf('echo-bout-v25') !== -1,
     JSON.stringify(cacheKeys));
   B.setMode('arcade');
   B.stepFrames(130);
