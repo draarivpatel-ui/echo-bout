@@ -2,7 +2,7 @@
 /* v14 tests: P0-1 (Round 1 emerging-habit indicator), P0-2 (rotating
  * control hints), P1-1 (input buffering), P1-2 (ECHO_READ_COOLDOWN 30),
  * P1-3 (Guided Demo recommended highlight), P2-1 (throw-tech prompt),
- * SW cache bump to echo-bout-v22.
+ * SW cache bump to echo-bout-v23.
  *
  * Run with: node --test tests/ */
 const test = require('node:test');
@@ -416,9 +416,9 @@ test('v14 P2-1: drawTechPrompt draws TECH label', () => {
 });
 
 // ================================================== SW cache bump
-test('v14: SW cache is echo-bout-v22', () => {
-  assert.ok(swSrc.indexOf("'echo-bout-v22'") !== -1,
-    'cache is echo-bout-v22');
+test('v14: SW cache is echo-bout-v23', () => {
+  assert.ok(swSrc.indexOf("'echo-bout-v23'") !== -1,
+    'cache is echo-bout-v23');
   assert.ok(swSrc.indexOf("'echo-bout-v20'") === -1,
     'v20 cache name removed');
 });

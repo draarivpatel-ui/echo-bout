@@ -11,7 +11,7 @@
  */
 'use strict';
 
-var CACHE = 'echo-bout-v22';
+var CACHE = 'echo-bout-v23';
 var ASSETS = [
   './',
   './index.html',

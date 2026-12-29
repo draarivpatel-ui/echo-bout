@@ -426,9 +426,9 @@ test('v7: postMatchBreakdown math parity with live engine stats from a real bout
 });
 
 // ================================== v7: SW cache scope (version bumped each release)
-test('v7: SW cache name is echo-bout-v22', () => {
+test('v7: SW cache name is echo-bout-v23', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v22'/.test(sw), 'cache name is echo-bout-v22');
+  assert.ok(/'echo-bout-v23'/.test(sw), 'cache name is echo-bout-v23');
   assert.ok(!/'echo-bout-v16'/.test(sw), 'old v16 cache name gone');
   assert.ok(!/'echo-bout-v15'/.test(sw), 'old v15 cache name gone');
   assert.ok(!/'echo-bout-v11'/.test(sw), 'old v11 cache name gone');

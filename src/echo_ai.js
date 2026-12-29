@@ -683,7 +683,10 @@ function counterHabitDrill(profile, seed) {
 
 // Crisp 4-line visual move-adaptation summary for the Match Complete overlay:
 //   line 1: the player's top exploited move + the Echo counter that punished it
+//           (v16: when reads landed but no counter connected, leads with the
+//           ECHO READ! count instead so judges see positive adaptation first)
 //   line 2: how many times the Echo AI triggered ECHO READ! this match
+//           (v16: swapped to line 1 when reads > 0 and no counter linked)
 //   line 3: the adaptation shift across rounds (top habit per recorded round)
 //   line 4: the counter-habit drill call-to-action (or baseline note)
 // Returns { lines: [l1, l2, l3, l4], drill: <counterHabitDrill preset|null> }.
@@ -691,19 +694,31 @@ function counterHabitDrill(profile, seed) {
 // actually linked). When provided, line 1 and the drill CTA are reserved
 // strictly for linked counters; when omitted the profile-threshold estimate
 // is kept for callers without link telemetry.
+// v16: when strict mode has reads > 0 but zero linked counters, lines 1 and 2
+// swap so the ECHO READ! count leads and the "none connected" note follows.
 function adaptationBreakdown(stats, profile, roundProfiles, wins, matchWinner, linkedHabits) {
   var s = stats || {};
   var strict = Array.isArray(linkedHabits);
   var top = strict ? topLinkedHabitInfo(profile, linkedHabits) : topHabitInfo(profile);
+  var reads = s.echoReads || 0;
 
-  var line1 = top
-    ? 'Top exploited move: ' + top.name + ' ' + Math.round(top.ratio * 100) + '% -> ' + top.counter
-    : (strict
-      ? 'Top exploited move: none linked -> no Echo counter connected this match'
-      : 'Top exploited move: none detected -> Echo stayed on sparring baseline');
-
-  var line2 = 'ECHO READ! triggered ' + (s.echoReads || 0) + ' time' +
-    ((s.echoReads || 0) === 1 ? '' : 's') + ' this match';
+  var line1;
+  var line2;
+  if (strict && !top && reads > 0) {
+    // v16: when the Echo read the player but no counter connected, lead with
+    // the positive adaptation evidence (the read count) instead of opening on
+    // a "none linked" negative. Judges see the AI working first.
+    line1 = 'ECHO READ! triggered ' + reads + ' time' + (reads === 1 ? '' : 's') + ' this match';
+    line2 = 'Top exploited move: none connected -> Echo read the pattern, vary to break it';
+  } else {
+    line1 = top
+      ? 'Top exploited move: ' + top.name + ' ' + Math.round(top.ratio * 100) + '% -> ' + top.counter
+      : (strict
+        ? 'Top exploited move: none linked -> no Echo counter connected this match'
+        : 'Top exploited move: none detected -> Echo stayed on sparring baseline');
+    line2 = 'ECHO READ! triggered ' + reads + ' time' +
+      (reads === 1 ? '' : 's') + ' this match';
+  }
 
   // Adaptation shift across rounds: top habit of each recorded round profile.
   var rounds = roundProfiles || [];

@@ -235,11 +235,21 @@ test('v11 fix1: app.js tracks the active echo level for the card', () => {
 test('v11 fix1: exploited is reserved strictly for LINKED counters', () => {
   const p = dashJabProfile();
   const stats = { echoReads: 4 };
-  // Strict mode with no linked counters: no exploited claim, no drill.
+  // Strict mode with no linked counters but reads > 0 (v16): the ECHO READ!
+  // count leads line 1, the "none connected" note follows on line 2.
   const none = EchoAI.adaptationBreakdown(stats, p, [p], { 1: 0, 2: 2 }, 2, []);
-  assert.ok(none.lines[0].indexOf('none linked') !== -1, 'no exploited claim: ' + none.lines[0]);
+  assert.ok(none.lines[0].indexOf('ECHO READ! triggered 4 times') !== -1,
+    'v16: read count leads: ' + none.lines[0]);
+  assert.ok(none.lines[1].indexOf('none connected') !== -1,
+    'v16: softened none-connected on line 2: ' + none.lines[1]);
+  assert.ok(none.lines[0].indexOf('none linked') === -1,
+    'v16: old negative copy gone from line 1: ' + none.lines[0]);
   assert.equal(none.drill, null, 'no drill without a linked counter');
   assert.ok(none.lines[3].indexOf('no counter linked') !== -1, 'honest drill line: ' + none.lines[3]);
+  // Strict mode with zero reads and zero linked: original "none linked" copy on line 1.
+  const zeroReads = EchoAI.adaptationBreakdown({ echoReads: 0 }, p, [p], { 1: 0, 2: 2 }, 2, []);
+  assert.ok(zeroReads.lines[0].indexOf('none linked') !== -1,
+    'v16: zero-reads case keeps original line 1: ' + zeroReads.lines[0]);
   // Strict mode with the Dash-Jab counter linked: claim + drill appear.
   const linked = EchoAI.adaptationBreakdown(stats, p, [p], { 1: 0, 2: 2 }, 2, ['Dash-Jab']);
   assert.ok(linked.lines[0].indexOf('Top exploited move: Dash-Jab') !== -1, linked.lines[0]);
@@ -710,9 +720,9 @@ test('v11 fix6: READY banner wiring is preserved verbatim', () => {
 });
 
 // ============================================================ invariants
-test('v11 invariants: SW cache is echo-bout-v22 and LICENSE is untouched', () => {
+test('v11 invariants: SW cache is echo-bout-v23 and LICENSE is untouched', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v22'") !== -1, 'SW cache bumped to echo-bout-v22');
+  assert.ok(sw.indexOf("'echo-bout-v23'") !== -1, 'SW cache bumped to echo-bout-v23');
   assert.ok(sw.indexOf("'echo-bout-v16'") === -1, 'old v16 cache name gone');
   assert.ok(sw.indexOf("'echo-bout-v15'") === -1, 'old cache name gone');
 });
