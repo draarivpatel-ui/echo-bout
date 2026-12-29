@@ -288,9 +288,9 @@ test('v10: zero eyebrow or subtext above the title (h1 is first in the menu)', (
 });
 
 // ============================================ v10: SW echo-bout-v17
-test('v10: sw.js cache is echo-bout-v17 and v16 is gone', () => {
+test('v10: sw.js cache is echo-bout-v18 and v16 is gone', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v17'") !== -1, 'cache is echo-bout-v17');
+  assert.ok(sw.indexOf("'echo-bout-v18'") !== -1, 'cache is echo-bout-v18');
   assert.ok(sw.indexOf("'echo-bout-v16'") === -1, 'v16 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v15'") === -1, 'v15 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v11'") === -1, 'v11 cache name removed');

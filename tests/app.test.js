@@ -81,6 +81,25 @@ test('app.js wires KeyP for pause toggle', () => {
   assert.ok(/KeyP/.test(appSrc), 'KeyP handler present');
 });
 
+test('starting a bout resets the HUD Pause label after Pause then Restart or Main Menu', () => {
+  const btn = { textContent: 'Resume' };
+  const doc = { getElementById: (id) => (id === 'btn-pause' ? btn : null) };
+  const body = (name) => {
+    const m = appSrc.match(new RegExp('App\\.prototype\\.' + name + '\\s*=\\s*function\\s*\\(\\)\\s*\\{([\\s\\S]*?)\\n  \\};'));
+    assert.ok(m, name + ' body found');
+    return m[1];
+  };
+  const app = { ui: {}, paused: false };
+  for (const name of ['hideMenu', 'updatePauseButton']) app[name] = new Function('document', body(name)).bind(app, doc);
+  app.hideMenu();
+  assert.equal(btn.textContent, 'Pause', 'a running bout never offers Resume');
+  for (const name of ['startArcade', 'startTraining', 'startDemo', 'startGauntlet', 'startCounterDrill']) {
+    const src = body(name);
+    assert.ok(src.indexOf('this.paused = false;') !== -1 && src.indexOf('this.paused = false;') < src.indexOf('this.hideMenu();'),
+      name + ' clears pause before hideMenu()');
+  }
+});
+
 // ------------------------------------------------------------- replay
 test('app.js defines handleReplayButton() method', () => {
   assert.ok(/App\.prototype\.handleReplayButton\s*=\s*function/.test(appSrc), 'handleReplayButton() defined');
@@ -294,7 +313,7 @@ test('sw.js cache pruning is scoped to echo-bout-* caches only', () => {
 
 test('sw.js cache version is bumped to v17', () => {
   const sw = read('sw.js');
-  assert.ok(/'echo-bout-v17'/.test(sw), 'cache name is echo-bout-v17');
+  assert.ok(/'echo-bout-v18'/.test(sw), 'cache name is echo-bout-v18');
   assert.ok(!/'echo-bout-v16'/.test(sw), 'old v16 cache name gone');
   assert.ok(!/'echo-bout-v15'/.test(sw), 'old v15 cache name gone');
   assert.ok(!/'echo-bout-v11'/.test(sw), 'old v11 cache name gone');

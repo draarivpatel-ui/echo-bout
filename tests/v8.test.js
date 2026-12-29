@@ -334,9 +334,9 @@ test('v8: EchoGhost with carried-over habits punishes dash-jab players', () => {
 });
 
 // ============================================ v8: SW cache version
-test('v8: sw.js cache name is echo-bout-v17', () => {
+test('v8: sw.js cache name is echo-bout-v18', () => {
   const sw = read('sw.js');
-  assert.ok(sw.includes("'echo-bout-v17'"), 'SW cache is echo-bout-v17');
+  assert.ok(sw.includes("'echo-bout-v18'"), 'SW cache is echo-bout-v18');
   assert.ok(!sw.includes("'echo-bout-v16'"), 'SW no longer references v16');
   assert.ok(!sw.includes("'echo-bout-v15'"), 'SW no longer references v15');
   assert.ok(!sw.includes("'echo-bout-v11'"), 'SW no longer references v11');

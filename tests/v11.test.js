@@ -710,9 +710,9 @@ test('v11 fix6: READY banner wiring is preserved verbatim', () => {
 });
 
 // ============================================================ invariants
-test('v11 invariants: SW cache is echo-bout-v17 and LICENSE is untouched', () => {
+test('v11 invariants: SW cache is echo-bout-v18 and LICENSE is untouched', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v17'") !== -1, 'SW cache bumped to echo-bout-v17');
+  assert.ok(sw.indexOf("'echo-bout-v18'") !== -1, 'SW cache bumped to echo-bout-v18');
   assert.ok(sw.indexOf("'echo-bout-v16'") === -1, 'old v16 cache name gone');
   assert.ok(sw.indexOf("'echo-bout-v15'") === -1, 'old cache name gone');
 });

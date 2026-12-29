@@ -802,6 +802,8 @@
     if (this.ui.touchControls) this.ui.touchControls.classList.remove('hidden');
     var acard = document.getElementById('adaptation-card');
     if (acard) acard.classList.add('hidden');
+    // Every bout starts through here, so a stale Resume label never survives.
+    this.updatePauseButton();
   };
 
   // ------------------------------------------------------------- pause
