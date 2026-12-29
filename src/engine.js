@@ -49,8 +49,9 @@
                                   // frames 0..5 after grab contact (6 true frames)
   var SPECIAL_COST = 50;          // Echo Surge costs 50% of the 0-100 Echo Meter
   var METER_MAX = 100;
-  var ECHO_READ_COOLDOWN = 45;    // v9: min frames between ECHO READ! events (no spam)
+  var ECHO_READ_COOLDOWN = 30;    // v14 P1-2: lowered from 45 to 30 so reads chain visibly (0.5s at 60fps)
   var ECHO_READ_FLASH_FRAMES = 30; // v9: frames the cyan telegraph ring + callout stay visible
+  var INPUT_BUFFER_FRAMES = 8;    // v14 P1-1: attack inputs buffered during recovery/stun
   // Echo Meter gains (deterministic integers, capped to [0, METER_MAX]).
   var METER_HIT_LIGHT = 6;
   var METER_HIT_HEAVY = 10;
@@ -161,6 +162,8 @@
     this.grabbed = false;       // defender: held inside a throw tech lock
     this.grabTimer = 0;         // defender: frames left to tech the grab
     this.throwStartFrame = -1;  // frame the current/most recent throw started (P2-2 tech credit)
+    this.bufferedMove = null;   // v14 P1-1: attack buffered during recovery/stun
+    this.bufferFrames = 0;      // v14 P1-1: frames until the buffered input expires
   }
 
   Fighter.prototype.reset = function (x, facing) {
@@ -179,6 +182,7 @@
     this.meter = 0;
     this.grabHold = 0; this.grabbed = false; this.grabTimer = 0;
     this.throwStartFrame = -1;
+    this.bufferedMove = null; this.bufferFrames = 0;
   };
 
   Fighter.prototype.hurtbox = function () {
@@ -445,6 +449,24 @@
     f.stateFrame++;
     var m;
 
+    // v14 P1-1: deterministic input buffering. Attack buttons pressed during
+    // non-actionable states (attack recovery, hitstun, blockstun) are buffered
+    // for up to INPUT_BUFFER_FRAMES frames and fire the instant the fighter
+    // returns to an actionable state, so inputs are never dropped. Zero
+    // Math.random, fully deterministic: a pure frame counter.
+    if (f.bufferFrames > 0) {
+      f.bufferFrames--;
+      if (f.bufferFrames <= 0) f.bufferedMove = null;
+    }
+    var inRecovery = f.state === STATE.ATTACK && f.move &&
+      f.moveFrame >= MOVES[f.move].startup + MOVES[f.move].active;
+    if (f.state === STATE.HITSTUN || f.state === STATE.BLOCKSTUN || inRecovery) {
+      if (input.light) { f.bufferedMove = 'light'; f.bufferFrames = INPUT_BUFFER_FRAMES; }
+      else if (input.heavy) { f.bufferedMove = 'heavy'; f.bufferFrames = INPUT_BUFFER_FRAMES; }
+      else if (input.throw) { f.bufferedMove = 'throw'; f.bufferFrames = INPUT_BUFFER_FRAMES; }
+      else if (input.special) { f.bufferedMove = 'special'; f.bufferFrames = INPUT_BUFFER_FRAMES; }
+    }
+
     switch (f.state) {
       case STATE.HITSTUN:
       case STATE.BLOCKSTUN:
@@ -461,6 +483,13 @@
           f.blocking = false;
           // The attacker's combo drops when the defender recovers.
           opp.comboCount = 0;
+          // v14 P1-1: fire a buffered attack the moment stun ends.
+          if (f.bufferedMove && f.bufferFrames > 0) {
+            var bufferedStun = f.bufferedMove;
+            f.bufferedMove = null;
+            f.bufferFrames = 0;
+            this.startAttack(f, bufferedStun, opp);
+          }
         }
         f.x = clamp(f.x, FIGHTER_HALF_WIDTH, STAGE_WIDTH - FIGHTER_HALF_WIDTH);
         return;
@@ -479,9 +508,22 @@
           f.meter = clamp(f.meter + METER_WHIFF, 0, METER_MAX);
         }
         if (f.moveFrame >= m.startup + m.active + m.recovery) {
-          f.state = f.airborne ? STATE.JUMP : STATE.IDLE;
-          f.stateFrame = 0;
-          f.move = null; f.moveFrame = 0; f.hitConnected = false;
+          // v14 P1-1: fire a buffered attack instead of dropping to idle.
+          if (f.bufferedMove && f.bufferFrames > 0) {
+            var bufferedAtk = f.bufferedMove;
+            f.bufferedMove = null;
+            f.bufferFrames = 0;
+            f.state = f.airborne ? STATE.JUMP : STATE.IDLE;
+            f.stateFrame = 0;
+            f.move = null; f.moveFrame = 0; f.hitConnected = false;
+            this.startAttack(f, bufferedAtk, opp);
+          } else {
+            f.state = f.airborne ? STATE.JUMP : STATE.IDLE;
+            f.stateFrame = 0;
+            f.move = null; f.moveFrame = 0; f.hitConnected = false;
+            f.bufferedMove = null;
+            f.bufferFrames = 0;
+          }
         }
         f.x = clamp(f.x, FIGHTER_HALF_WIDTH, STAGE_WIDTH - FIGHTER_HALF_WIDTH);
         if (f.airborne) {
@@ -1075,6 +1117,7 @@
       attacksThrown: f.attacksThrown, totalDamageDealt: f.totalDamageDealt,
       meter: f.meter,
       grabHold: f.grabHold, grabbed: f.grabbed, grabTimer: f.grabTimer,
+      bufferedMove: f.bufferedMove, bufferFrames: f.bufferFrames,
       hurtbox: f.hurtbox(), hitbox: f.hitbox()
     };
   }
@@ -1237,6 +1280,7 @@
     METER_MAX: METER_MAX,
     ECHO_READ_COOLDOWN: ECHO_READ_COOLDOWN,
     ECHO_READ_FLASH_FRAMES: ECHO_READ_FLASH_FRAMES,
+    INPUT_BUFFER_FRAMES: INPUT_BUFFER_FRAMES,
     COMBO_SCALING: COMBO_SCALING,
     MOVES: MOVES,
     STATE: STATE,

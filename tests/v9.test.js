@@ -78,7 +78,7 @@ function blankProfile() {
 // ============================================ v9: Engine tryEchoRead
 test('v9: ECHO_READ_COOLDOWN and ECHO_READ_FLASH_FRAMES are exported', () => {
   assert.equal(typeof Engine.ECHO_READ_COOLDOWN, 'number');
-  assert.ok(Engine.ECHO_READ_COOLDOWN >= 45, 'cooldown >= 45 frames');
+  assert.ok(Engine.ECHO_READ_COOLDOWN >= 30, 'cooldown >= 30 frames (v14 lowered from 45)');
   assert.equal(typeof Engine.ECHO_READ_FLASH_FRAMES, 'number');
   assert.ok(Engine.ECHO_READ_FLASH_FRAMES > 0);
 });
@@ -468,9 +468,9 @@ test('v9: zero Math.random() anywhere in src/', () => {
 });
 
 // ============================================ v9: SW cache bumped
-test('v9: sw.js cache is echo-bout-v20 (v16 superseded)', () => {
+test('v9: sw.js cache is echo-bout-v21 (v16 superseded)', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v20'") !== -1, 'sw.js uses echo-bout-v20 cache');
+  assert.ok(sw.indexOf("'echo-bout-v21'") !== -1, 'sw.js uses echo-bout-v21 cache');
   assert.ok(sw.indexOf("'echo-bout-v16'") === -1, 'old v16 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v15'") === -1, 'old v15 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v11'") === -1, 'old v11 cache name removed');

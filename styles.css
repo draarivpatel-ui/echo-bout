@@ -186,6 +186,29 @@ button.big:hover, button.big:focus-visible {
   outline-offset: 2px;
 }
 
+/* v14 P1-3: recommended first-click highlight for judges. Gold border +
+ * pulsing box-shadow ring draws the eye to the Guided Judge Demo button.
+ * box-shadow does NOT affect layout (zero box-size impact), so the 640x360
+ * above-fold guarantee (scrollHeight <= 360) is fully preserved. Static
+ * gold ring under prefers-reduced-motion (no pulse animation). */
+button.big.recommended {
+  border-color: var(--accent2);
+  background: linear-gradient(180deg, rgba(255, 210, 62, 0.22), rgba(255, 210, 62, 0.08));
+  box-shadow: 0 0 0 2px rgba(255, 210, 62, 0.55);
+  animation: recommendedPulse 1.6s ease-in-out infinite;
+}
+button.big.recommended:hover, button.big.recommended:focus-visible {
+  background: linear-gradient(180deg, rgba(255, 210, 62, 0.35), rgba(255, 210, 62, 0.15));
+  outline-color: var(--accent2);
+}
+@keyframes recommendedPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(255, 210, 62, 0.55); }
+  50% { box-shadow: 0 0 0 6px rgba(255, 210, 62, 0.12); }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.big.recommended { animation: none; box-shadow: 0 0 0 3px rgba(255, 210, 62, 0.45); }
+}
+
 .controls {
   width: min(560px, 94vw);
   background: var(--panel);

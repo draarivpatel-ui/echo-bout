@@ -241,6 +241,19 @@
     this.echoProfile = null;
     this.echoDisplay = '';
     this.habitLockText = '';     // v9: compact live habit-lock HUD readout
+    // v14 P0-1: live Round 1 "Echo watching..." emerging-habit indicator
+    this.emergingHabitText = '';
+    this.emergingHabitTimer = 0;
+    // v14 P0-2: rotating Round 1 contextual control hints
+    this.round1Hints = [
+      'Hold BACK to guard. Hold DOWN to crouch-block lows.',
+      'Press THROW (E) to beat guards. Press THROW again within 6 frames to tech their throw.',
+      'DASH (L) through an attack to parry it.',
+      'Press J for Light, K for Heavy. Mix them up to keep Echo guessing.',
+      'Build Echo Meter by fighting. At 50% press Q to unleash Echo Surge.'
+    ];
+    this.hintTimer = 0;
+    this.currentHint = '';
     this.echoCardLines = null;   // v6: 3-line adaptation summary
     this.echoCardVisible = false; // v6: HUD toggle state
     this.postMatchLines = null;  // v7: post-match habit breakdown lines
@@ -379,6 +392,12 @@
     this.postMatchLines = null;
     this.habitLockText = '';
     this.renderer.habitLockText = '';
+    this.emergingHabitText = '';
+    this.emergingHabitTimer = 0;
+    this.renderer.emergingHabitText = '';
+    this.hintTimer = 0;
+    this.currentHint = '';
+    this.renderer.controlHintText = '';
     this.roundProfiles = [];
     this.adaptationLines = null;
     this.counterDrill = null;
@@ -432,6 +451,12 @@
     this.renderer.setArena(0);
     this.renderer.echoProfileText = '';
     this.renderer.habitLockText = '';
+    this.emergingHabitText = '';
+    this.emergingHabitTimer = 0;
+    this.renderer.emergingHabitText = '';
+    this.hintTimer = 0;
+    this.currentHint = this.round1Hints[0];
+    this.renderer.controlHintText = this.currentHint;
     this.renderer.setBanner('ROUND 1', 'Sunlit Courtyard: Sparring', 110);
     this.hideMenu();
     this.snap = this.match.snapshot();
@@ -503,6 +528,12 @@
     this.renderer.setArena(0);
     this.renderer.echoProfileText = '';
     this.renderer.habitLockText = '';
+    this.emergingHabitText = '';
+    this.emergingHabitTimer = 0;
+    this.renderer.emergingHabitText = '';
+    this.hintTimer = 0;
+    this.currentHint = this.round1Hints[0];
+    this.renderer.controlHintText = this.currentHint;
     this.renderer.setBanner('GUIDED DEMO', 'Deterministic AI vs Echo exhibition', 110);
     this.hideMenu();
     this.snap = this.match.snapshot();
@@ -983,6 +1014,33 @@
     // recorded (a zero-meter Echo Surge input is swallowed and never counted).
     if (this.match.phase === 'fight' && this.recorder) {
       this.recorder.record(inputs[0], this.match.p1, this.match.p2, this.snap.events);
+
+      // v14 P0-1: live Round 1 "Echo watching..." emerging-habit indicator.
+      // When echoProfile is null (Round 1, before any training), build a live
+      // partial profile from the recorder every 20 frames (3x/sec, throttled
+      // to keep analyzeHabits cost negligible) and surface the top emerging
+      // habit so judges see the AI learning before Round 2 counters fire.
+      if (!this.echoProfile && this.match.round === 1) {
+        this.emergingHabitTimer++;
+        if (this.emergingHabitTimer >= 20) {
+          this.emergingHabitTimer = 0;
+          var liveProfile = EchoAI.analyzeHabits(this.recorder);
+          var emerging = EchoAI.emergingHabitStatus(liveProfile);
+          this.emergingHabitText = emerging ? emerging.text : '';
+          this.renderer.emergingHabitText = this.emergingHabitText;
+        }
+
+        // v14 P0-2: rotating contextual control hints during Round 1 only.
+        // Rotate every 180 frames (3 seconds) so a judge learns guard types,
+        // throw tech, and parry timing without opening the controls panel.
+        this.hintTimer++;
+        if (this.hintTimer >= 180) {
+          this.hintTimer = 0;
+          var idx = this.round1Hints.indexOf(this.currentHint);
+          this.currentHint = this.round1Hints[(idx + 1) % this.round1Hints.length];
+          this.renderer.controlHintText = this.currentHint;
+        }
+      }
     }
 
     // training replay buffer (ring of snapshots)
@@ -1489,6 +1547,14 @@
     this.recorder = new Engine.RoundRecorder(1);
     this.renderer.setArena(nextRound - 1);
     this.renderer.echoProfileText = this.echoDisplay;
+    // v14: clear Round 1 emerging-habit indicator and control hints now that
+    // the Echo Ghost is active (Round 2+).
+    this.emergingHabitText = '';
+    this.emergingHabitTimer = 0;
+    this.renderer.emergingHabitText = '';
+    this.currentHint = '';
+    this.hintTimer = 0;
+    this.renderer.controlHintText = '';
     this.updateHabitLock();
     var arenaName = this.renderer.arena().name;
     this.renderer.setBanner('ROUND ' + nextRound, arenaName + (this.echoProfile ? ': Echo Ghost' : ''), 110);
@@ -1737,6 +1803,10 @@
         return self.match ? self.match.stats.echoReads : 0;
       },
       getHabitLockText: function () { return self.habitLockText; },
+      // v14 P0-1/P0-2: emerging habit + control hint hooks
+      getEmergingHabitText: function () { return self.emergingHabitText; },
+      getCurrentHint: function () { return self.currentHint; },
+      getRound1Hints: function () { return self.round1Hints.slice(); },
       getEchoReadState: function () {
         if (!self.match) return null;
         return {

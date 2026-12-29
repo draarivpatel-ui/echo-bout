@@ -134,6 +134,43 @@
     };
   }
 
+  // -------------------------------------------------- v14 P0-1: emerging habit
+  // Round 1 live "Echo watching..." indicator. Unlike habitLockStatus (which
+  // only reports habits PAST their adaptation threshold), emergingHabitStatus
+  // reports the TOP tracked habit even BELOW threshold, so a judge sees the
+  // AI learning in real time during Round 1 before any counter fires. Pure
+  // function of the profile; zero DOM, zero Math.random, zero em/en dashes.
+  //   Returns: { label, strength, text: 'Echo watching: Jump-In 12% forming...' }
+  //   or null when the profile has too little data to say anything meaningful.
+  function emergingHabitStatus(profile) {
+    if (!profile) return null;
+    if (!profile.totalFrames || profile.totalFrames < 30) return null;
+    var habits = [
+      { name: 'Jump-In', ratio: profile.jumpInRatio || 0 },
+      { name: 'Dash-Jab', ratio: profile.dashJabRatio || 0 },
+      { name: 'Heavy-Spam', ratio: profile.heavyRatio || 0 },
+      { name: 'Throw-Spam', ratio: profile.throwRatio || 0 },
+      { name: 'Surge-Spam', ratio: profile.specialRatio || 0 },
+      { name: 'Light-Spam', ratio: profile.lightRatio || 0 },
+      { name: 'Turtle', ratio: profile.blockRatio || 0 }
+    ];
+    habits.sort(function (a, b) { return b.ratio - a.ratio; });
+    var top = habits[0];
+    if (!top || top.ratio <= 0.02) {
+      return {
+        label: 'Balanced',
+        strength: 0,
+        text: 'Echo watching: reading your style...'
+      };
+    }
+    var strength = Math.round(top.ratio * 100);
+    return {
+      label: top.name,
+      strength: strength,
+      text: 'Echo watching: ' + top.name + ' ' + strength + '% forming...'
+    };
+  }
+
   // -------------------------------------------------- v6: adaptation summary
   // Three-line "How Echo Learned You" breakdown surfacing the real telemetry
   // the Echo Ghost trained on. Pure function of the profile object returned
@@ -972,6 +1009,7 @@ DrillTracker.prototype.progressText = function () {
     analyzeHabits: analyzeHabits,
     profileToDisplay: profileToDisplay,
     habitLockStatus: habitLockStatus,
+    emergingHabitStatus: emergingHabitStatus,
     adaptationSummary: adaptationSummary,
     postMatchBreakdown: postMatchBreakdown,
     blankInput: blankInput,

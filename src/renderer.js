@@ -58,6 +58,10 @@
     this.banner = null;    // {text, sub, frames}
     this.echoProfileText = '';
     this.habitLockText = ''; // v9: compact live habit-lock readout for the HUD
+    // v14 P0-1: live Round 1 "Echo watching..." emerging-habit readout
+    this.emergingHabitText = '';
+    // v14 P0-2: rotating Round 1 contextual control hint
+    this.controlHintText = '';
     this.mode = 'arcade';
     this.slowmo = false;
     this.time = 0;
@@ -335,6 +339,10 @@
     this.drawHitFlash(t);
     this.drawComboRank(t);
     this.drawCallouts(t);
+    // v14 P0-2: rotating Round 1 contextual control hint (bottom-center).
+    if (this.controlHintText) this.drawControlHint(t);
+    // v14 P2-1: throw-tech prompt above a grabbed fighter.
+    if (snap && (snap.p1.grabbed || snap.p2.grabbed)) this.drawTechPrompt(snap, t);
     if (this.banner && this.banner.frames > 0) {
       this.drawBanner(t);
     }
@@ -1334,6 +1342,21 @@
       ctx.fillText(this.habitLockText, w / 2, lockY, w - pad * 2 - 24);
     }
 
+    // v14 P0-1: live Round 1 "Echo watching..." emerging-habit indicator.
+    // Drawn in a dimmer cyan than the gold HABIT LOCK so judges can tell the
+    // difference between "learning" (Round 1) and "locked on" (Round 2+).
+    // Same dark backing pill for >= 7:1 contrast, clamped to canvas width.
+    if (this.emergingHabitText && !this.habitLockText) {
+      var emergeFont = Math.max(11, t.h * 0.021);
+      ctx.font = '600 ' + emergeFont + 'px system-ui, sans-serif';
+      var emergeW = Math.min(ctx.measureText(this.emergingHabitText).width, w - pad * 2 - 24);
+      var emergeY = this.echoProfileText ? t.h * 0.975 - echoFont - 22 : t.h * 0.975;
+      this.hudPill(w / 2 - emergeW / 2 - 12, emergeY - emergeFont - 5, emergeW + 24, emergeFont + 14, 7);
+      ctx.fillStyle = '#9fe8ff';
+      ctx.textAlign = 'center';
+      ctx.fillText(this.emergingHabitText, w / 2, emergeY, w - pad * 2 - 24);
+    }
+
     // training frame-data readout (backing upgraded to the same HUD pill).
     // Box width is dynamically sized to the widest line so long frame-data
     // strings (e.g. "special f9 [ACTIVE] 8/4/16 dmg=18 reach=78") never
@@ -1464,6 +1487,85 @@
     ctx.fillStyle = this.comboRankColor;
     ctx.fillText(this.comboRankText, t.w / 2, y);
     ctx.globalAlpha = 1;
+  };
+
+  // v14 P0-2: rotating Round 1 contextual control hint. Drawn at
+  // bottom-center in screen space on a dark backing pill for >= 7:1 contrast,
+  // above the echo profile / habit lock strip so it never collides with the
+  // HUD. Font is dpr-aware with a CSS-px floor so it stays readable at 640x360.
+  Renderer.prototype.drawControlHint = function (t) {
+    if (!this.controlHintText) return;
+    var ctx = this.ctx;
+    var dpr = this.dpr || 1;
+    var fontSize = Math.max(11 * dpr, t.h * 0.024);
+    ctx.font = '600 ' + fontSize + 'px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    var maxW = t.w - 24 * dpr;
+    var lines = this.wrapText(this.controlHintText, maxW);
+    var lineH = fontSize + 4 * dpr;
+    var boxH = lines.length * lineH + 10 * dpr;
+    // Sit just above the bottom HUD strip (echo profile / habit lock line).
+    var baseY = t.h * 0.975;
+    if (this.echoProfileText || this.habitLockText || this.emergingHabitText) {
+      baseY -= fontSize + 22 * dpr;
+    }
+    var boxY = baseY - boxH - 4 * dpr;
+    var boxW = maxW;
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = HUD_BACKING;
+    ctx.beginPath();
+    ctx.roundRect(t.w / 2 - boxW / 2, boxY, boxW, boxH, 7 * dpr);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(57, 230, 255, 0.35)';
+    ctx.lineWidth = 1 * dpr;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#eef2ff';
+    var ty = boxY + fontSize + 4 * dpr;
+    for (var i = 0; i < lines.length; i++) {
+      ctx.fillText(lines[i], t.w / 2, ty, maxW - 8 * dpr);
+      ty += lineH;
+    }
+  };
+
+  // v14 P2-1: throw-tech prompt. When a fighter is inside the post-grab tech
+  // lock (grabbed === true, grabTimer > 0), draw a flashing gold "TECH!"
+  // label above their head so the 6-frame tech window is discoverable without
+  // reading the controls table. Screen-space, dpr-aware, deterministic blink
+  // driven by this.time (visual only, never feeds the simulation).
+  Renderer.prototype.drawTechPrompt = function (snap, t) {
+    var ctx = this.ctx;
+    var dpr = this.dpr || 1;
+    var fighters = [snap.p1, snap.p2];
+    for (var i = 0; i < fighters.length; i++) {
+      var f = fighters[i];
+      if (!f.grabbed || f.grabTimer <= 0) continue;
+      var h = f.crouching ? Engine.CROUCH_HEIGHT : Engine.STAND_HEIGHT;
+      if (f.airborne) h = Engine.STAND_HEIGHT - 8;
+      var scale = t.scale;
+      var sx = f.x * scale;
+      var sy = t.groundY - (f.y + h) * scale;
+      var fontSize = Math.max(12 * dpr, t.h * 0.028);
+      // Deterministic blink: 6-frame tech window means ~10 blinks at 60fps.
+      var blink = this.reducedMotion ? 1 : (Math.sin(this.time * 1.2) * 0.3 + 0.7);
+      var label = 'TECH! Press THROW';
+      ctx.font = '900 ' + fontSize + 'px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      var tw = ctx.measureText(label).width;
+      var cx = Math.max(tw / 2 + 10 * dpr, Math.min(t.w - tw / 2 - 10 * dpr, sx));
+      var baseY = sy - 10 * dpr;
+      ctx.globalAlpha = blink;
+      ctx.fillStyle = HUD_BACKING;
+      ctx.beginPath();
+      ctx.roundRect(cx - tw / 2 - 8 * dpr, baseY - fontSize - 4 * dpr, tw + 16 * dpr, fontSize + 8 * dpr, 6 * dpr);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd23e';
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.stroke();
+      ctx.fillStyle = '#ffd23e';
+      ctx.fillText(label, cx, baseY);
+      ctx.globalAlpha = 1;
+    }
   };
 
   Renderer.prototype.drawBanner = function (t) {

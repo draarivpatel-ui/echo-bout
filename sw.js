@@ -3,7 +3,7 @@
  * Offline cache for http/https deployments (GitHub Pages subpath safe:
  * all paths are relative). On file:// the app simply skips registration.
  *
- * Strategy (v13.4): NETWORK-FIRST with cache fallback. Every GET
+ * Strategy (v14): NETWORK-FIRST with cache fallback. Every GET
  * tries the network first so returning players and judges always receive the
  * freshest build, and each 200 response updates the cache so offline play
  * stays current. When the network fails, the cache serves the request;
@@ -11,7 +11,7 @@
  */
 'use strict';
 
-var CACHE = 'echo-bout-v20';
+var CACHE = 'echo-bout-v21';
 var ASSETS = [
   './',
   './index.html',
