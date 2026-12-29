@@ -468,11 +468,11 @@ test('v9: zero Math.random() anywhere in src/', () => {
 });
 
 // ============================================ v9: SW cache bumped
-test('v9: sw.js cache is echo-bout-v16 (v15 superseded)', () => {
+test('v9: sw.js cache is echo-bout-v17 (v16 superseded)', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v16'") !== -1, 'sw.js uses echo-bout-v16 cache');
+  assert.ok(sw.indexOf("'echo-bout-v17'") !== -1, 'sw.js uses echo-bout-v17 cache');
+  assert.ok(sw.indexOf("'echo-bout-v16'") === -1, 'old v16 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v15'") === -1, 'old v15 cache name removed');
-  assert.ok(sw.indexOf("'echo-bout-v14'") === -1, 'old v14 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v11'") === -1, 'old v11 cache name removed');
   assert.ok(sw.indexOf('echo-bout-v10') === -1, 'old v10 cache name removed');
 });

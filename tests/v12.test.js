@@ -15,7 +15,7 @@
  *    pointerType === 'touch', covering hybrid devices the CSS misses.
  * 3. Matching .touch-on CSS rules mirror the media-query layout, with
  *    responsive height variants at the 480px/380px breakpoints.
- * 4. SW cache bumped echo-bout-v14 -> echo-bout-v15 (later v16 in v12.1).
+ * 4. SW cache bumped echo-bout-v15 -> echo-bout-v16 (later v17 in v13).
  *
  * Run with: node --test tests/ */
 const test = require('node:test');
@@ -153,11 +153,11 @@ test('v12: touch detection is wrapped in try/catch for safety', () => {
 });
 
 // ============================================================ SW + invariants
-test('v12: SW cache is echo-bout-v16', () => {
-  assert.ok(swSrc.indexOf("'echo-bout-v16'") !== -1, 'SW cache is echo-bout-v16');
+test('v12: SW cache is echo-bout-v17', () => {
+  assert.ok(swSrc.indexOf("'echo-bout-v17'") !== -1, 'SW cache is echo-bout-v17');
+  assert.ok(swSrc.indexOf("'echo-bout-v16'") === -1, 'old v16 cache name gone');
   assert.ok(swSrc.indexOf("'echo-bout-v15'") === -1, 'old v15 cache name gone');
   assert.ok(swSrc.indexOf("'echo-bout-v14'") === -1, 'old v14 cache name gone');
-  assert.ok(swSrc.indexOf("'echo-bout-v13'") === -1, 'old v13 cache name gone');
 });
 
 test('v12: zero em/en dashes in changed files', () => {

@@ -12,7 +12,7 @@ Repo: https://github.com/draarivpatel-ui/echo-bout
 
 ## AI-Assistance Disclosure
 
-This is an AI-assisted entry. All game code in this repo is original and written for this jam. No third-party game code, engines, or assets are included. The simulation, AI, renderer, audio, tests, and tooling are all first-party, zero-dependency JavaScript.
+This is an AI-assisted entry. AI coding tools wrote most of the code and tests under Aariv's direction. All game code in this repo is original and written for this jam. No third-party game code, engines, or assets are included. The simulation, AI, renderer, audio, tests, and tooling are all first-party, zero-dependency JavaScript.
 
 ## The Hook: Reactive Round Ghost
 
@@ -22,6 +22,18 @@ This is an AI-assisted entry. All game code in this repo is original and written
 - The HUD shows the Echo's learned counter-profile, e.g. `Adapting to: Dash-Jab 42% · Jump-In 28%`.
 - The **How Echo Learned You** card (v6) surfaces the full adaptation telemetry in 3 lines after every round: your exact move mix, your top habit with the Echo's hard counter, and the precise counter-weights shifted for the next round. Toggle it any time from the HUD. Since v10.1 it stays hidden while the match-end overlay is open, where the Post-Match Adaptation Breakdown card takes over.
 - The title screen runs a **live AI-vs-AI attract-mode skirmish** behind the menu, so the game is alive in the first second. It is silent until your first input and pauses cleanly when you start a match.
+
+## v13 Highlights
+
+- **Readable strike telegraph arcs**: when any fighter is in the startup frames of an attack (before the hitbox goes active), a clean directional arc is drawn in front of them via `Engine.strikeTelegraphInfo(f)`. The arc tightens (radius shrinks, alpha rises, warning pip blinks faster) as the strike approaches its active frame, so first-time players can read incoming timing visually. Gold for strikes, cyan for Echo Surge, soft orange for throws. Static (non-pulsing) under `prefers-reduced-motion: reduce`.
+- **Crisp golden parry-stance ring**: the existing parry shimmer ring is upgraded to use `Engine.parryWindowInfo(f)`, drawing a full outer gold ring plus an inner depleting arc that shrinks across the exact active parry frames (first 8 dash frames). First-time players see precisely how long the parry stance stays live. Static full ring under reduced motion.
+- **Impact hit-flash and directional spark bursts**: clean hits and perfect parries trigger a 3-frame radial hit-flash at the contact point plus renderer-side directional spark streaks that fly along the strike vector (`addImpactSparks` / `triggerHitFlash`). Gold sparks on lights, orange on heavies, cyan on Echo Surge, double-sided gold/white on parries. Purely visual: the engine's deterministic hitstop counter drives timing, the simulation is never touched, and all effects are suppressed or thinned under reduced motion.
+- **Glowing echo afterimage ribbon**: dashing fighters leave a glowing translucent ribbon trail (`drawDashTrail`) built from position history recorded in `updateFx`. The Echo Ghost's trail glows cyan; P1 trails blue; P2 trails purple. A single static afterimage is drawn under reduced motion.
+- **Escalating combo rank callout**: combo milestones now also trigger an arena-margin rank callout via `Engine.comboRankTier(count)`: `CLEAN` (2 hits), `SHARP` (3), `PHANTOM` (4-5), `UNTOUCHABLE` (6+). Drawn centered just below the 1-row HUD strip on a dark backing pill (>= 7:1 contrast), never colliding with the HUD or shrinking canvas height. Color escalates gold -> orange -> cyan with rank.
+- **Metallic parry clang and combo chime**: new procedural Web Audio effects. `parryClang` layers inharmonic square partials (2637/3951/5274 Hz) with a highpass noise transient for a bright metallic strike. `comboChime(tier)` escalates pitch and tone count across the four rank tiers (A5 -> C6 -> E6 -> A6 base, adding a fifth, octave, and major third at higher tiers). Both respect mute, use fixed frequencies (zero Math.random), and keep gains modest to avoid clipping.
+- **Pure engine helpers, zero simulation impact**: `comboRankTier`, `strikeTelegraphInfo`, and `parryWindowInfo` are pure DOM-free functions exported from `engine.js`. They only read state and never mutate the simulation, so determinism and replays stay bit-exact. The fighter snapshot gains two additive fields (`hitConnected`, `dashFrame`) needed by the helpers.
+- **Regression tests**: `tests/v13.test.js` (38 tests) pins the combo rank tier thresholds, telegraph startup detection and progress monotonicity, parry stance frame countdown, reduced-motion guards on every new renderer method, audio export presence, app wiring, the SW v17 bump, and end-to-end simulation determinism (same seed produces identical snapshot sequences).
+- **SW cache bumped to `echo-bout-v17`** (supersedes `echo-bout-v16`; skipWaiting, clients.claim, scoped `echo-bout-` cleanup, synchronous `waitUntil`, and relative iframe-safe paths all preserved).
 
 ## v12 Highlights
 
@@ -147,6 +159,12 @@ and a clearly marked gold `1` touch button appears while the mode is on.
 - **Post-Match Habit & Counter Breakdown** (v7): a scannable 3-line card on the Match Complete overlay with exact measured stats (strikes, parries, throws/techs, surges, blocks), top detected habit + Echo counter, and match result. Includes a 1-click Copy Match Seed / Share Summary button (pure `textContent`, WCAG AA `.copied` state)
 - **Post-Match Adaptation Breakdown + Train Counter-Habit drill** (v10, scored since v11): a 4-line card showing the top exploited move (strictly counters that linked since v11), the `ECHO READ!` count, and the adaptation shift across rounds, plus a one-click button that launches Training Lab against an Echo Ghost pre-loaded with the exact exploited pattern (Break the Mirror drill: 3 scored counters, live progress, Retry button)
 - Deterministic radial hit-spark particles: bright bursts on hit, cyan guard sparks on block
+- Readable strike telegraph arcs (v13): directional warning arc during attack startup frames that tightens as the strike approaches, derived from pure `Engine.strikeTelegraphInfo`; static under reduced motion
+- Crisp golden parry-stance ring (v13): full gold ring plus depleting inner arc across the exact 8-frame parry stance via `Engine.parryWindowInfo`; static under reduced motion
+- Impact hit-flash and directional spark streaks (v13): 3-frame radial flash plus renderer-side directional sparks on clean hits and perfect parries; suppressed under reduced motion
+- Glowing echo afterimage ribbon (v13): translucent trail behind dashing fighters from position history; single static afterimage under reduced motion
+- Escalating combo rank callout (v13): `CLEAN`/`SHARP`/`PHANTOM`/`UNTOUCHABLE` drawn in the arena margin below the HUD strip via `Engine.comboRankTier`
+- Metallic parry clang and escalating combo chime (v13): procedural Web Audio inharmonic partials for parries and tier-pitched chimes for combo milestones; zero clipping, respects mute
 - Stylized layered martial-arts fighters: gi torso with belt and lapels, articulated limbs, headband ribbons trailing from position history, crescent strike smears on active frames, Echo Ghost cyan aura with afterimages, ground dust on dash/land, and victory/KO poses
 - Live attract-mode AI skirmish behind the title overlay (silent until first input)
 - Screen shake on impacts, scaled by move weight
@@ -164,7 +182,7 @@ and a clearly marked gold `1` touch button appears while the mode is on.
 - HUD buttons and all 9 touch controls >= 44x44px on mobile with >= 3.5:1 border contrast and visible focus outlines
 - HTML5 Gamepad API support (including LB throw / RB surge)
 - Multi-touch virtual controls on mobile (D-pad + 5-button action pad)
-- PWA: offline-capable via service worker (`echo-bout-v15` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
+- PWA: offline-capable via service worker (`echo-bout-v17` cache, synchronous `waitUntil` cache writes, navigation-only fallback), installable manifest
 - Fullscreen toggle from the HUD (renderer resizes on `fullscreenchange`)
 - Safe-centered overlays: titles never clip above y=0 at scrollTop 0 on short iframes or narrow phones (v11)
 - Zero external URLs, zero CDN dependencies, zero npm dependencies
@@ -185,7 +203,7 @@ npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge,
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/v121.test.js` 20, `tests/hygiene.test.js` 14, `tests/v12.test.js` 12 (559 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 79, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v13.test.js` 38, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/v121.test.js` 20, `tests/hygiene.test.js` 14, `tests/v12.test.js` 12 (597 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run
@@ -202,7 +220,7 @@ src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free), throw/
 src/audio.js          procedural Web Audio SFX (seeded mulberry32 noise, lazy init)
 src/renderer.js       canvas renderer: 3 arenas, layered fighters, HUD + Echo Meter, callouts, FX
 src/app.js            input (keyboard/gamepad/touch/1-button), modes, attract mode, loop, replay, pause
-sw.js                 offline cache echo-bout-v15 (http/https only, navigation-only fallback)
+sw.js                 offline cache echo-bout-v17 (http/https only, navigation-only fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages

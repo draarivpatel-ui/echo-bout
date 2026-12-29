@@ -2,7 +2,7 @@
 /* v8 tests: 3-Stage Arcade Gauntlet mode. Covers RushdownStriker and
  * IronCounter AI behavior, cross-stage habit carryover to the stage 3 Echo
  * boss, deterministic S/A/B/C grading, gauntlet summary lines, stage tell
- * lines, arena mapping, SW echo-bout-v16, and static HTML/CSS/app wire-up.
+ * lines, arena mapping, SW echo-bout-v17, and static HTML/CSS/app wire-up.
  * Run with: node --test tests/ */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -334,11 +334,11 @@ test('v8: EchoGhost with carried-over habits punishes dash-jab players', () => {
 });
 
 // ============================================ v8: SW cache version
-test('v8: sw.js cache name is echo-bout-v16', () => {
+test('v8: sw.js cache name is echo-bout-v17', () => {
   const sw = read('sw.js');
-  assert.ok(sw.includes("'echo-bout-v16'"), 'SW cache is echo-bout-v16');
+  assert.ok(sw.includes("'echo-bout-v17'"), 'SW cache is echo-bout-v17');
+  assert.ok(!sw.includes("'echo-bout-v16'"), 'SW no longer references v16');
   assert.ok(!sw.includes("'echo-bout-v15'"), 'SW no longer references v15');
-  assert.ok(!sw.includes("'echo-bout-v14'"), 'SW no longer references v14');
   assert.ok(!sw.includes("'echo-bout-v11'"), 'SW no longer references v11');
   assert.ok(!sw.includes("'echo-bout-v9'"), 'SW no longer references v9');
 });

@@ -1030,6 +1030,13 @@
       var cev = this.snap.events[c];
       if (cev.type === 'combo') {
         this.renderer.addCallout(cev.count + ' HIT' + (cev.count >= 3 ? '!' : ''), '#ffd23e', 45);
+        // v13: escalating combo rank callout in the arena margin.
+        var rankTier = Engine.comboRankTier(cev.count);
+        if (rankTier) {
+          var rankColor = cev.count >= 6 ? '#39e6ff' :
+            (cev.count >= 4 ? '#ff9f43' : '#ffd23e');
+          this.renderer.setComboRank(rankTier + ' x' + cev.count, rankColor, 50);
+        }
       } else if (cev.type === 'counter') {
         this.renderer.addCallout('COUNTER!', '#ffd23e', 50);
       } else if (cev.type === 'parry') {
@@ -1067,10 +1074,27 @@
         this.renderer.addShake(
           sev.move === 'heavy' ? 8 : (sev.move === 'special' ? 10 : 5),
           sev.move === 'heavy' ? 7 : (sev.move === 'special' ? 8 : 4));
+        // v13: impact hit-flash + directional spark burst on clean hits.
+        // Contact point: midpoint between the fighters at chest height.
+        var hx = (this.snap.p1.x + this.snap.p2.x) / 2;
+        var hy = Math.max(this.snap.p1.y, this.snap.p2.y) + 50;
+        var hdir = sev.by === 1 ? this.snap.p1.facing : this.snap.p2.facing;
+        var hcolor = sev.move === 'special' ? '#39e6ff' :
+          (sev.move === 'heavy' ? '#ff9f43' : '#ffd23e');
+        this.renderer.triggerHitFlash(hx, hy, '#ffffff', 3);
+        this.renderer.addImpactSparks(hx, hy, hdir, hcolor,
+          sev.move === 'special' ? 14 : (sev.move === 'heavy' ? 10 : 7));
       } else if (sev.type === 'block') {
         this.renderer.addShake(3, 2.5);
       } else if (sev.type === 'parry') {
         this.renderer.addShake(5, 4);
+        // v13: golden hit-flash + radial spark burst on a perfect parry.
+        var px = (this.snap.p1.x + this.snap.p2.x) / 2;
+        var py = Math.max(this.snap.p1.y, this.snap.p2.y) + 50;
+        var pdir = sev.by === 1 ? this.snap.p1.facing : this.snap.p2.facing;
+        this.renderer.triggerHitFlash(px, py, '#ffe14d', 3);
+        this.renderer.addImpactSparks(px, py, pdir, '#ffe14d', 12);
+        this.renderer.addImpactSparks(px, py, -pdir, '#fff3d6', 6);
       } else if (sev.type === 'throw') {
         this.renderer.addShake(6, 5);
       } else if (sev.type === 'throwTech') {
@@ -1093,6 +1117,8 @@
           EchoAudio.block();
         } else if (ev.type === 'parry') {
           EchoAudio.parry();
+          // v13: layered metallic clang on top of the base parry tone.
+          if (EchoAudio.parryClang) EchoAudio.parryClang();
         } else if (ev.type === 'whiff') {
           // P1-2 fix: whiff audio plays ONLY on the dedicated whiff event
           // (attack finished active frames without connecting), never on
@@ -1106,6 +1132,11 @@
           EchoAudio.special();
         } else if (ev.type === 'combo') {
           EchoAudio.combo();
+          // v13: escalating combo chime pitched by rank tier.
+          if (EchoAudio.comboChime) {
+            var tier = ev.count >= 6 ? 3 : (ev.count >= 4 ? 2 : (ev.count >= 3 ? 1 : 0));
+            EchoAudio.comboChime(tier);
+          }
         } else if (ev.type === 'ko') {
           EchoAudio.ko();
         } else if (ev.type === 'fight') {

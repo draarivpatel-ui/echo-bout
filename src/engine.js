@@ -1068,8 +1068,10 @@
       id: f.id, x: f.x, y: f.y, vx: f.vx, vy: f.vy,
       facing: f.facing, health: f.health, state: f.state,
       stateFrame: f.stateFrame, move: f.move, moveFrame: f.moveFrame,
+      hitConnected: f.hitConnected,
       airborne: f.airborne, crouching: f.crouching, blocking: f.blocking,
       parryActive: f.parryActive, comboCount: f.comboCount,
+      dashFrame: f.dashFrame,
       attacksThrown: f.attacksThrown, totalDamageDealt: f.totalDamageDealt,
       meter: f.meter,
       grabHold: f.grabHold, grabbed: f.grabbed, grabTimer: f.grabTimer,
@@ -1139,6 +1141,67 @@
     if (recInput.special) this.attacks.push({ frame: this.totalFrames, move: 'special', range: range, opponentState: opp.state });
   };
 
+  // ----------------------------------------------------- v13 presentation helpers
+  // Pure, DOM-free, zero-simulation-impact helpers exported for the renderer
+  // and unit tests. They only READ state; they never mutate the simulation,
+  // so determinism and replays stay bit-exact.
+
+  // v13: escalating combo rank tiers for the arena-margin callout.
+  // comboCount -> rank label. Below 2 hits there is no rank callout.
+  var COMBO_RANK_TIERS = [
+    { min: 2, rank: 'CLEAN' },
+    { min: 3, rank: 'SHARP' },
+    { min: 4, rank: 'PHANTOM' },
+    { min: 6, rank: 'UNTOUCHABLE' }
+  ];
+
+  // v13: map a combo count to its rank tier label ('' when below 2 hits).
+  // Pure function of the count; zero side effects.
+  function comboRankTier(comboCount) {
+    var n = Math.floor(comboCount || 0);
+    if (n < 2) return '';
+    var tier = '';
+    for (var i = 0; i < COMBO_RANK_TIERS.length; i++) {
+      if (n >= COMBO_RANK_TIERS[i].min) tier = COMBO_RANK_TIERS[i].rank;
+    }
+    return tier;
+  }
+
+  // v13: strike telegraph info derived purely from a fighter snapshot.
+  // Returns null when the fighter is not winding up a strike (not attacking,
+  // already active, already connected, or recovering), else:
+  //   { move, framesUntilActive, totalStartup, direction, progress }
+  // progress is 0 at startup start -> 1 on the first active frame, so the
+  // renderer can draw an arc that tightens as the strike approaches.
+  function strikeTelegraphInfo(f) {
+    if (!f || f.state !== STATE.ATTACK || !f.move) return null;
+    var m = MOVES[f.move];
+    if (!m) return null;
+    if (f.hitConnected) return null;
+    if (f.moveFrame >= m.startup) return null; // active or recovery: no telegraph
+    var remaining = m.startup - f.moveFrame;
+    return {
+      move: f.move,
+      framesUntilActive: remaining,
+      totalStartup: m.startup,
+      direction: f.facing,
+      progress: m.startup > 0 ? f.moveFrame / m.startup : 1
+    };
+  }
+
+  // v13: parry stance indicator derived purely from a fighter snapshot.
+  // Returns null when the fighter is not in an active parry stance, else:
+  //   { framesLeft, totalFrames, active: true }
+  // framesLeft counts down the remaining parry-active dash frames so the
+  // renderer can draw a golden ring that depletes across the exact stance.
+  function parryWindowInfo(f) {
+    if (!f || !f.parryActive || f.state !== STATE.DASH) return null;
+    var dashFrame = f.dashFrame || 0;
+    var framesLeft = PARRY_WINDOW - dashFrame;
+    if (framesLeft <= 0) return null;
+    return { framesLeft: framesLeft, totalFrames: PARRY_WINDOW, active: true };
+  }
+
   return {
     FPS: FPS,
     FRAME_MS: FRAME_MS,
@@ -1180,6 +1243,10 @@
     makeRng: makeRng,
     rectsOverlap: rectsOverlap,
     clamp: clamp,
+    comboRankTier: comboRankTier,
+    strikeTelegraphInfo: strikeTelegraphInfo,
+    parryWindowInfo: parryWindowInfo,
+    COMBO_RANK_TIERS: COMBO_RANK_TIERS,
     Fighter: Fighter,
     Match: Match,
     RoundRecorder: RoundRecorder

@@ -183,6 +183,33 @@
       playTone(2000, 0.06, 'sine', 0.22, 3200);
       playTone(2667, 0.08, 'sine', 0.18, 2667);
       playTone(3200, 0.05, 'triangle', 0.12, 3200);
+    },
+    // v13: metallic parry clang. A bright inharmonic metallic strike: two
+    // detuned square partials at a non-octave ratio (2637 Hz and 3951 Hz,
+    // roughly a minor sixth apart) plus a short highpass noise transient for
+    // the initial contact. Gains stay modest (peak ~0.25 into the 0.3 master)
+    // so zero clipping. Deterministic, silent when muted.
+    parryClang: function () {
+      if (!tryInit()) return;
+      playTone(2637, 0.09, 'square', 0.16, 2637);
+      playTone(3951, 0.07, 'square', 0.12, 3951);
+      playTone(5274, 0.05, 'sine', 0.08, 5274);
+      playNoise(0.03, 6000, 0.12, 'highpass');
+    },
+    // v13: escalating combo chime. The pitch rises with the combo rank tier:
+    // CLEAN (2 hits) plays a single mid ping, SHARP (3) adds a fifth, PHANTOM
+    // (4) adds an octave, UNTOUCHABLE (6+) adds a bright major third on top.
+    // tier is 0-3 (index into the rank ladder). Deterministic, silent when
+    // muted, gains stay modest to avoid clipping.
+    comboChime: function (tier) {
+      if (!tryInit()) return;
+      var t = Math.max(0, Math.min(3, Math.floor(tier || 0)));
+      // Base frequencies per tier: A5, C6, E6, A6.
+      var base = [880, 1046.5, 1318.5, 1760][t];
+      playTone(base, 0.07, 'square', 0.14);
+      if (t >= 1) playTone(base * 1.5, 0.08, 'square', 0.11);
+      if (t >= 2) playTone(base * 2, 0.09, 'triangle', 0.09);
+      if (t >= 3) playTone(base * 2.5, 0.1, 'sine', 0.07);
     }
   };
 

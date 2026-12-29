@@ -77,6 +77,16 @@
     // FIGHT banners can never overwrite it. Cleared when the drill ends.
     this.drillGoal = null;
     this.drillProgress = '';
+    // v13: combat-feel presentation state (visual only, never feeds the sim).
+    this.impactSparks = [];       // renderer-side directional spark lines
+    this.hitFlashFrames = 0;      // 3-frame impact flash countdown
+    this.hitFlashX = 0;           // world x of the impact flash
+    this.hitFlashY = 0;           // world y of the impact flash
+    this.hitFlashColor = '#ffffff';
+    this.comboRankText = '';      // escalating combo rank callout (CLEAN/SHARP/...)
+    this.comboRankFrames = 0;     // callout lifetime in sim ticks
+    this.comboRankColor = '#ffd23e';
+    this.dashTrails = { 1: [], 2: [] }; // glowing afterimage ribbon behind dashes
   }
 
   // Visual-only accommodation: when set, screen shake is suppressed and
@@ -107,6 +117,47 @@
     var f = frames || 50;
     this.callouts.push({ text: text, color: color || '#ffd23e', frames: f, maxFrames: f });
     if (this.callouts.length > 4) this.callouts.shift();
+  };
+
+  // v13: spawn directional spark burst lines at an impact point. Visual only;
+  // all randomness comes from the renderer's seeded RNG. Direction biases the
+  // spray along the strike vector so clean hits and parries read directionally.
+  Renderer.prototype.addImpactSparks = function (x, y, dir, color, count) {
+    var n = this.reducedMotion ? Math.ceil((count || 8) / 2) : (count || 8);
+    for (var i = 0; i < n; i++) {
+      if (this.impactSparks.length >= 48) break;
+      var spread = (this.fxRng() - 0.5) * 1.6;
+      var angle = (dir >= 0 ? 0 : Math.PI) + spread;
+      var speed = 2 + this.fxRng() * 4;
+      var life = 8 + Math.floor(this.fxRng() * 8);
+      this.impactSparks.push({
+        x: x, y: y,
+        vx: Math.cos(angle) * speed + dir * 1.5,
+        vy: Math.sin(angle) * speed + 1,
+        life: life, maxLife: life,
+        color: color || '#ffd23e',
+        len: 3 + this.fxRng() * 5
+      });
+    }
+  };
+
+  // v13: trigger a brief impact hit-flash at a world position. Purely visual
+  // 3-frame white/gold flash; suppressed under reduced motion. Never touches
+  // the simulation (hitstop itself already lives in the engine).
+  Renderer.prototype.triggerHitFlash = function (x, y, color, frames) {
+    if (this.reducedMotion) return;
+    this.hitFlashFrames = frames || 3;
+    this.hitFlashX = x;
+    this.hitFlashY = y;
+    this.hitFlashColor = color || '#ffffff';
+  };
+
+  // v13: set the escalating combo rank callout (CLEAN/SHARP/PHANTOM/UNTOUCHABLE).
+  // Drawn in the arena margin below the HUD strip; lifetime in sim ticks.
+  Renderer.prototype.setComboRank = function (text, color, frames) {
+    this.comboRankText = text || '';
+    this.comboRankColor = color || '#ffd23e';
+    this.comboRankFrames = frames || 40;
   };
 
   Renderer.prototype.setArena = function (i) {
@@ -140,6 +191,10 @@
       if (c.frames > 0) alive.push(c);
     }
     this.callouts = alive;
+    // v13: advance combat-feel presentation timers by one sim tick.
+    if (this.hitFlashFrames > 0) this.hitFlashFrames--;
+    if (this.comboRankFrames > 0) this.comboRankFrames--;
+    if (this.comboRankFrames <= 0) this.comboRankText = '';
   };
 
   // v11: persistent drill goal state (see constructor).
@@ -202,9 +257,17 @@
     if (snap) {
       this.updateFx(snap);
       this.drawDust();
+      // v13: glowing afterimage ribbons behind dashing fighters (drawn
+      // before the fighters so the trail sits behind them).
+      this.drawDashTrail(snap.p2, this.mode === 'arcade' && this.arenaIndex > 0 ? GHOST_PALETTE : PALETTES[2]);
+      this.drawDashTrail(snap.p1, PALETTES[1]);
       this.drawFighter(snap.p2, arena, false);
       this.drawFighter(snap.p1, arena, true);
+      // v13: strike telegraph arcs (world space, over the fighters).
+      this.drawStrikeTelegraphs(snap);
       if (snap.particles && snap.particles.length) this.drawParticles(snap.particles);
+      // v13: renderer-side directional impact spark streaks.
+      this.drawImpactSparks();
       // v7: KO slow-mo impact flash/ring at the knockout contact point.
       // Subtle expanding ring + fading flash during the 18-frame slow-mo.
       // Suppressed under reduced motion (defense in depth; the engine
@@ -234,6 +297,9 @@
     if (snap && snap.echoReadFlashFrames > 0 && snap.echoReadKind) {
       this.drawEchoReadCue(snap, t);
     }
+    // v13: impact hit-flash and combo rank callout (screen space).
+    this.drawHitFlash(t);
+    this.drawComboRank(t);
     this.drawCallouts(t);
     if (this.banner && this.banner.frames > 0) {
       this.drawBanner(t);
@@ -287,6 +353,15 @@
       if (p && p.airborne && !f.airborne && f.y === 0) {
         this.spawnDust(f.x, 8);
       }
+      // v13: record dash-trail afterimage positions while dashing so a
+      // glowing translucent ribbon can trail behind the fighter.
+      var trail = this.dashTrails[f.id] || (this.dashTrails[f.id] = []);
+      if (f.state === Engine.STATE.DASH) {
+        trail.push({ x: f.x, y: f.y, facing: f.facing, crouching: f.crouching, airborne: f.airborne });
+        if (trail.length > 10) trail.shift();
+      } else if (trail.length > 0) {
+        trail.shift();
+      }
     }
     var alive = [];
     for (var d = 0; d < this.dust.length; d++) {
@@ -297,6 +372,17 @@
       alive.push(q);
     }
     this.dust = alive;
+    // v13: advance renderer-side directional impact sparks.
+    var sparksAlive = [];
+    for (var s = 0; s < this.impactSparks.length; s++) {
+      var sp = this.impactSparks[s];
+      sp.life--;
+      if (sp.life <= 0) continue;
+      sp.x += sp.vx; sp.y += sp.vy;
+      sp.vy -= 0.3; sp.vx *= 0.92;
+      sparksAlive.push(sp);
+    }
+    this.impactSparks = sparksAlive;
     this.prevSnap = snap;
   };
 
@@ -329,6 +415,112 @@
       // world y grows up; canvas y grows down (world transform handles flip)
       ctx.beginPath();
       ctx.arc(p.x, -p.y, p.size * (0.4 + 0.6 * alpha), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  // v13: renderer-side directional impact spark lines. Drawn as short bright
+  // streaks that fly along the strike vector and fade. Thinned under reduced
+  // motion (every 2nd spark). Purely visual; the engine particle array and
+  // RNG stream are never touched.
+  Renderer.prototype.drawImpactSparks = function () {
+    var ctx = this.ctx;
+    var step = this.reducedMotion ? 2 : 1;
+    ctx.lineCap = 'round';
+    for (var i = 0; i < this.impactSparks.length; i += step) {
+      var sp = this.impactSparks[i];
+      var alpha = Math.max(0, sp.life / sp.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = sp.color;
+      ctx.lineWidth = 1.5 + alpha * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(sp.x, -sp.y);
+      ctx.lineTo(sp.x - sp.vx * sp.len * 0.3, -(sp.y - sp.vy * sp.len * 0.3));
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  // v13: strike telegraph arcs. When a fighter is in the startup frames of an
+  // attack (before the hitbox goes active), a clean directional arc is drawn
+  // in front of them so the defender can read the incoming strike timing.
+  // The arc tightens (radius shrinks, alpha rises) as the strike approaches
+  // its active frame. Derived purely from the snapshot via
+  // Engine.strikeTelegraphInfo; zero simulation impact. Under reduced motion
+  // the arc is static (no tightening pulse).
+  Renderer.prototype.drawStrikeTelegraphs = function (snap) {
+    var ctx = this.ctx;
+    var fighters = [snap.p1, snap.p2];
+    for (var i = 0; i < fighters.length; i++) {
+      var f = fighters[i];
+      var tg = Engine.strikeTelegraphInfo(f);
+      if (!tg) continue;
+      var m = Engine.MOVES[tg.move];
+      var h = f.crouching ? Engine.CROUCH_HEIGHT : Engine.STAND_HEIGHT;
+      if (f.airborne) h = Engine.STAND_HEIGHT - 8;
+      var shoulderY = -f.y - h * 0.8 * (f.crouching ? 0.55 : 1);
+      var cx = f.x;
+      var cy = shoulderY + (tg.move === 'heavy' ? 10 : (tg.move === 'throw' ? 6 : -4));
+      var mid = tg.direction === 1 ? 0 : Math.PI;
+      var spread = tg.move === 'special' ? 1.1 : 0.8;
+      // Arc radius tightens from reach*1.3 down to reach*0.7 as startup elapses.
+      var t = this.reducedMotion ? 0.5 : tg.progress;
+      var radius = m.reach * (1.3 - t * 0.6);
+      var alpha = this.reducedMotion ? 0.5 : 0.25 + t * 0.55;
+      // Color: gold for strikes, cyan for Echo Surge, soft red for throw.
+      var col = tg.move === 'special' ? '#39e6ff' :
+        (tg.move === 'throw' ? '#ff9f43' : '#ffd23e');
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5 + t * 2;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(cx + tg.direction * 8, cy, radius, mid - spread, mid + spread);
+      ctx.stroke();
+      // Inner warning pip that blinks faster as the strike approaches.
+      if (!this.reducedMotion) {
+        var blink = Math.sin(this.time * (0.3 + t * 0.5)) * 0.3 + 0.7;
+        ctx.globalAlpha = alpha * blink;
+        ctx.beginPath();
+        ctx.arc(cx + tg.direction * (8 + radius * 0.7), cy, 3 + t * 2, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+  };
+
+  // v13: glowing translucent afterimage ribbon behind a dashing fighter.
+  // Drawn from the dash-trail position history recorded in updateFx. The
+  // ribbon connects past dash positions with a fading glow. Under reduced
+  // motion only a single static ghost silhouette is drawn (no ribbon).
+  Renderer.prototype.drawDashTrail = function (f, pal) {
+    var trail = this.dashTrails[f.id] || [];
+    if (trail.length < 2) return;
+    var ctx = this.ctx;
+    var h = f.crouching ? Engine.CROUCH_HEIGHT : Engine.STAND_HEIGHT;
+    if (f.airborne) h = Engine.STAND_HEIGHT - 8;
+    var halfW = Engine.FIGHTER_HALF_WIDTH;
+    var col = pal.ghost ? '#39e6ff' : (f.id === 1 ? '#2f6fed' : '#8a4dff');
+    if (this.reducedMotion) {
+      // Static single afterimage at the oldest trail position.
+      var hp = trail[0];
+      ctx.globalAlpha = 0.15;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.ellipse(hp.x, -hp.y - h * 0.45, halfW * 0.8, h * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      return;
+    }
+    // Glowing ribbon: connect trail points with widening translucent ellipses.
+    for (var i = 0; i < trail.length; i++) {
+      var tp = trail[i];
+      var frac = (i + 1) / trail.length;
+      ctx.globalAlpha = frac * 0.22;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.ellipse(tp.x, -tp.y - h * 0.45, halfW * (0.5 + frac * 0.4), h * (0.3 + frac * 0.15), 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -880,14 +1072,29 @@
       }
     }
 
-    // parry shimmer ring
-    if (f.parryActive && f.state === Engine.STATE.DASH) {
+    // v13: crisp golden parry-stance ring. Uses Engine.parryWindowInfo so the
+    // ring depletes (arc shrinks) across the exact active parry frames,
+    // giving first-time players a readable timing cue. Static under reduced
+    // motion (full ring, no depletion animation).
+    var pwInfo = Engine.parryWindowInfo(f);
+    if (pwInfo) {
+      var pwFrac = this.reducedMotion ? 1 : pwInfo.framesLeft / pwInfo.totalFrames;
       ctx.strokeStyle = '#ffe14d';
-      ctx.lineWidth = 2.5;
-      ctx.globalAlpha = 0.9;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.95;
+      // Outer full ring (the stance boundary).
       ctx.beginPath();
       ctx.arc(0, -h * 0.5, halfW + 12, 0, Math.PI * 2);
       ctx.stroke();
+      // Inner depleting arc showing remaining parry frames.
+      if (!this.reducedMotion) {
+        ctx.strokeStyle = '#fff3d6';
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.8;
+        ctx.beginPath();
+        ctx.arc(0, -h * 0.5, halfW + 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pwFrac);
+        ctx.stroke();
+      }
       ctx.globalAlpha = 1;
     }
 
@@ -1139,6 +1346,63 @@
       ctx.fillStyle = c.color;
       ctx.fillText(c.text, t.w / 2, y);
     }
+    ctx.globalAlpha = 1;
+  };
+
+  // v13: impact hit-flash. A brief radial flash drawn at the impact point in
+  // screen space during the first frames of hitstop. Purely visual (the
+  // engine's hitstop counter drives the timing); suppressed under reduced
+  // motion (triggerHitFlash refuses to arm under reduced motion).
+  Renderer.prototype.drawHitFlash = function (t) {
+    if (this.hitFlashFrames <= 0) return;
+    var ctx = this.ctx;
+    var total = 3;
+    var progress = 1 - this.hitFlashFrames / total;
+    var scale = t.scale;
+    var sx = this.hitFlashX * scale;
+    var sy = t.groundY - this.hitFlashY * scale;
+    var radius = (20 + progress * 30) * scale;
+    var alpha = Math.max(0, 1 - progress * 1.5) * 0.55;
+    var grad = ctx.createRadialGradient(sx, sy, 2, sx, sy, radius);
+    grad.addColorStop(0, this.hitFlashColor);
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  };
+
+  // v13: escalating combo rank callout (CLEAN/SHARP/PHANTOM/UNTOUCHABLE).
+  // Drawn in the arena margin just below the top HUD strip, centered, on a
+  // dark backing pill for >= 7:1 contrast. Never collides with the 1-row HUD
+  // (placed below hudStripBottom) and never shrinks the canvas. Rises and
+  // fades over its lifetime; static fade under reduced motion.
+  Renderer.prototype.drawComboRank = function (t) {
+    if (!this.comboRankText || this.comboRankFrames <= 0) return;
+    var ctx = this.ctx;
+    var dpr = this.dpr || 1;
+    var fontSize = Math.max(14 * dpr, t.h * 0.032);
+    var alpha = Math.min(1, this.comboRankFrames / 10);
+    var rise = this.reducedMotion ? 0 : (40 - this.comboRankFrames) * 0.3 * dpr;
+    var y = (this.hudStripBottom || t.h * 0.14) + fontSize + 6 * dpr + rise;
+    // Clamp so the callout never runs off the bottom on short canvases.
+    if (y > t.h - 8 * dpr) y = t.h - 8 * dpr;
+    ctx.font = '900 ' + fontSize + 'px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    var tw = ctx.measureText(this.comboRankText).width;
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.fillStyle = HUD_BACKING;
+    ctx.beginPath();
+    ctx.roundRect(t.w / 2 - tw / 2 - 14 * dpr, y - fontSize - 4 * dpr, tw + 28 * dpr, fontSize + 10 * dpr, 7 * dpr);
+    ctx.fill();
+    ctx.strokeStyle = this.comboRankColor;
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = this.comboRankColor;
+    ctx.fillText(this.comboRankText, t.w / 2, y);
     ctx.globalAlpha = 1;
   };
 
