@@ -696,3 +696,43 @@ button.big.recommended:hover, button.big.recommended:focus-visible {
   #gauntlet-stage-label { font-size: 8px; margin-right: 2px; }
   .gauntlet-pip { width: 16px; height: 16px; font-size: 8px; border-width: 1px; }
 }
+
+/* v17: compact single-row mobile HUD at narrow phone widths (<=480px).
+ *
+ * Problem: at 390x844 portrait the 9 HUD buttons wrapped to 3 rows (~182px,
+ * 21.5% of screen height), squeezing the fighting canvas. The coarse-pointer
+ * rule above forces 44px min touch targets (WCAG 2.5.5), and 9 buttons at
+ * 44px+ cannot fit a 390px row without wrapping.
+ *
+ * Fix: #hud stays on ONE row. #hud-mode and #gauntlet-pips stay fixed on the
+ * left (flex-shrink: 0); the nav takes the remaining width and scrolls
+ * horizontally inside its own box (overflow-x: auto, min-width: 0,
+ * flex: 1 1 auto). The document never overflows: the scroll is fully
+ * contained within #hud nav. Every button keeps its 44px min touch target
+ * and now white-space: nowrap so labels never clip. Scrollbars are hidden
+ * (scrollbar-width: none + ::-webkit-scrollbar) for a clean native feel.
+ *
+ * This block sits at the END of the file so it overrides the base
+ * flex-wrap: wrap on #hud and #hud nav. The max-height: 440px landscape
+ * block above is unaffected (different query, and it already uses nowrap).
+ * Desktop 1280x800 and short-landscape 640x360 do not match max-width: 480px
+ * and keep their existing layouts untouched. */
+@media (max-width: 480px) {
+  #hud {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  #hud nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    min-width: 0;
+    flex: 1 1 auto;
+    gap: 4px;
+  }
+  #hud nav::-webkit-scrollbar { display: none; }
+  #hud-mode { flex-shrink: 0; white-space: nowrap; }
+  #gauntlet-pips { flex-shrink: 0; }
+  .hud-btn { flex-shrink: 0; white-space: nowrap; }
+}

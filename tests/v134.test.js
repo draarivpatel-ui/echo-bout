@@ -284,9 +284,9 @@ test('v13.4: Guided Demo determinism remains bit-identical across two 300-frame 
 // ---------------------------------------------------------------------------
 // SW cache bump verification
 // ---------------------------------------------------------------------------
-test('v13.4: SW cache is echo-bout-v23 and v19 is gone', () => {
+test('v13.4: SW cache is echo-bout-v24 and v19 is gone', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v23'") !== -1, 'cache is echo-bout-v23');
+  assert.ok(sw.indexOf("'echo-bout-v24'") !== -1, 'cache is echo-bout-v24');
   assert.ok(sw.indexOf("'echo-bout-v19'") === -1, 'v19 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v18'") === -1, 'v18 cache name removed');
 });

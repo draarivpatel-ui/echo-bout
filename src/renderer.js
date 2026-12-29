@@ -91,6 +91,13 @@
     this.comboRankFrames = 0;     // callout lifetime in sim ticks
     this.comboRankColor = '#ffd23e';
     this.dashTrails = { 1: [], 2: [] }; // glowing afterimage ribbon behind dashes
+    // v17: dynamic fighter presence scale for small canvases. Computed in
+    // worldTransform() from the CSS pixel height. 1.0 at >= 500 CSS px tall
+    // (desktop 1280x800, mobile 390x844 portrait), up to 1.3x on short
+    // canvases (640x360 itch.io iframe). Visual only: the simulation
+    // (engine.js) never sees this value, so physics and hitboxes are
+    // bit-identical to before.
+    this.fighterScale = 1;
   }
 
   // Visual-only accommodation: when set, screen shake and renderer-side
@@ -252,8 +259,28 @@
     var h = this.canvas.height;
     var scale = w / Engine.STAGE_WIDTH;
     var groundY = h * 0.82;
+    // v17: dynamic fighter presence scale. Below 500 CSS px canvas height
+    // (the 640x360 itch.io iframe), fighters render up to 1.3x larger
+    // anchored at the feet so they read clearly on small screens. At
+    // >= 500 CSS px (desktop 1280x800, mobile 390x844 portrait) the scale
+    // is exactly 1.0: zero visual change. Purely a rendering concern; the
+    // simulation snapshot sequence is bit-identical regardless.
+    var cssH = h / (this.dpr || 1);
+    this.fighterScale = cssH >= 500 ? 1 : Math.min(1.3, 1 + (500 - cssH) / 500 * 0.6);
     ctx.setTransform(scale, 0, 0, scale, 0, groundY);
     return { scale: scale, groundY: groundY, w: w, h: h };
+  };
+
+  // v17: translate to a fighter's feet and apply the presence scale. All
+  // fighter-anchored world-space visuals (body, telegraphs, dash trails,
+  // auras) call this inside a save/restore pair so they scale together and
+  // stay aligned. Screen-space labels (drawEchoReadCue, drawTechPrompt)
+  // multiply the fighter height by this.fighterScale instead. The hitbox
+  // overlay (drawBoxes) intentionally does NOT scale: it always shows true
+  // simulation geometry. The simulation never sees any of this.
+  Renderer.prototype.applyFighterScale = function (f) {
+    this.ctx.translate(f.x, -f.y);
+    if (this.fighterScale !== 1) this.ctx.scale(this.fighterScale, this.fighterScale);
   };
 
   Renderer.prototype.draw = function (snap, dtFrames) {
@@ -502,9 +529,7 @@
       var m = Engine.MOVES[tg.move];
       var h = f.crouching ? Engine.CROUCH_HEIGHT : Engine.STAND_HEIGHT;
       if (f.airborne) h = Engine.STAND_HEIGHT - 8;
-      var shoulderY = -f.y - h * 0.8 * (f.crouching ? 0.55 : 1);
-      var cx = f.x;
-      var cy = shoulderY + (tg.move === 'heavy' ? 10 : (tg.move === 'throw' ? 6 : -4));
+      var crouch = f.crouching ? 0.55 : 1;
       var mid = tg.direction === 1 ? 0 : Math.PI;
       var spread = tg.move === 'special' ? 1.1 : 0.8;
       // Arc radius tightens from reach*1.3 down to reach*0.7 as startup elapses.
@@ -514,22 +539,30 @@
       // Color: gold for strikes, cyan for Echo Surge, soft red for throw.
       var col = tg.move === 'special' ? '#39e6ff' :
         (tg.move === 'throw' ? '#ff9f43' : '#ffd23e');
+      // v17: draw in fighter-local space (feet at origin) so the telegraph
+      // scales with the fighter body on small canvases and stays anchored
+      // to the visual shoulder. At fighterScale 1.0 the rendered result is
+      // identical to the previous absolute-world-coordinate version.
+      ctx.save();
+      this.applyFighterScale(f);
+      var cy = -h * 0.8 * crouch + (tg.move === 'heavy' ? 10 : (tg.move === 'throw' ? 6 : -4));
       ctx.strokeStyle = col;
       ctx.lineWidth = 2.5 + t * 2;
       ctx.globalAlpha = alpha;
       ctx.beginPath();
-      ctx.arc(cx + tg.direction * 8, cy, radius, mid - spread, mid + spread);
+      ctx.arc(tg.direction * 8, cy, radius, mid - spread, mid + spread);
       ctx.stroke();
       // Inner warning pip that blinks faster as the strike approaches.
       if (!this.reducedMotion) {
         var blink = Math.sin(this.time * (0.3 + t * 0.5)) * 0.3 + 0.7;
         ctx.globalAlpha = alpha * blink;
         ctx.beginPath();
-        ctx.arc(cx + tg.direction * (8 + radius * 0.7), cy, 3 + t * 2, 0, Math.PI * 2);
+        ctx.arc(tg.direction * (8 + radius * 0.7), cy, 3 + t * 2, 0, Math.PI * 2);
         ctx.fillStyle = col;
         ctx.fill();
       }
       ctx.globalAlpha = 1;
+      ctx.restore();
     }
   };
 
@@ -545,13 +578,16 @@
     if (f.airborne) h = Engine.STAND_HEIGHT - 8;
     var halfW = Engine.FIGHTER_HALF_WIDTH;
     var col = pal.ghost ? '#39e6ff' : (f.id === 1 ? '#2f6fed' : '#8a4dff');
+    // v17: scale trail ellipse sizes and height offsets by fighterScale so
+    // the afterimages match the scaled fighter body on small canvases.
+    var S = this.fighterScale;
     if (this.reducedMotion) {
       // Static single afterimage at the oldest trail position.
       var hp = trail[0];
       ctx.globalAlpha = 0.15;
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.ellipse(hp.x, -hp.y - h * 0.45, halfW * 0.8, h * 0.42, 0, 0, Math.PI * 2);
+      ctx.ellipse(hp.x, -hp.y - h * 0.45 * S, halfW * 0.8 * S, h * 0.42 * S, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
       return;
@@ -563,7 +599,7 @@
       ctx.globalAlpha = frac * 0.22;
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.ellipse(tp.x, -tp.y - h * 0.45, halfW * (0.5 + frac * 0.4), h * (0.3 + frac * 0.15), 0, 0, Math.PI * 2);
+      ctx.ellipse(tp.x, -tp.y - h * 0.45 * S, halfW * (0.5 + frac * 0.4) * S, h * (0.3 + frac * 0.15) * S, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -624,8 +660,13 @@
     var ghost = snap.p2; // Echo Ghost is always P2
     var h = ghost.crouching ? Engine.CROUCH_HEIGHT : Engine.STAND_HEIGHT;
     if (ghost.airborne) h = Engine.STAND_HEIGHT - 8;
-    var cx = ghost.x;
-    var cy = -ghost.y - h * 0.5; // world y grows up; canvas y grows down
+
+    // v17: draw in fighter-local space so the ring scales with the ghost
+    // body on small canvases. At fighterScale 1.0 the rendered result is
+    // identical to the previous absolute-world-coordinate version.
+    ctx.save();
+    this.applyFighterScale(ghost);
+    var cy = -h * 0.5; // local: body center above the feet (negative = up)
 
     // Expanding cyan pulse ring around the Echo Ghost.
     var baseR = Engine.FIGHTER_HALF_WIDTH + 14;
@@ -639,7 +680,7 @@
     ctx.lineWidth = this.reducedMotion ? 3 : 4 * (1 - progress * 0.4);
     ctx.globalAlpha = ringAlpha;
     ctx.beginPath();
-    ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+    ctx.arc(0, cy, ringR, 0, Math.PI * 2);
     ctx.stroke();
 
     // Second inner ring for a crisp double-pulse telegraph.
@@ -647,10 +688,11 @@
       ctx.globalAlpha = Math.max(0, 0.7 - progress) * 0.8;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(cx, cy, baseR + progress * 20, 0, Math.PI * 2);
+      ctx.arc(0, cy, baseR + progress * 20, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+    ctx.restore();
   };
 
   // v11: the one crisp screen-space read cue. Drawn with the identity
@@ -665,6 +707,8 @@
     var ghost = snap.p2;
     var h = ghost.crouching ? Engine.CROUCH_HEIGHT : Engine.STAND_HEIGHT;
     if (ghost.airborne) h = Engine.STAND_HEIGHT - 8;
+    // v17: scale the height so the cue stays above the scaled fighter's head.
+    h *= this.fighterScale;
     // World -> screen (device px): x * scale, groundY - (y + h) * scale.
     var scale = t.scale;
     var sx = ghost.x * scale;
@@ -946,7 +990,10 @@
     var t = this.time;
 
     ctx.save();
-    ctx.translate(f.x, -f.y); // world y grows up; canvas y grows down
+    // v17: applyFighterScale translates to the feet and scales the body for
+    // small-canvas readability. At fighterScale 1.0 this is identical to
+    // the old ctx.translate(f.x, -f.y).
+    this.applyFighterScale(f); // world y grows up; canvas y grows down
 
     // shadow
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
@@ -1542,6 +1589,8 @@
       if (!f.grabbed || f.grabTimer <= 0) continue;
       var h = f.crouching ? Engine.CROUCH_HEIGHT : Engine.STAND_HEIGHT;
       if (f.airborne) h = Engine.STAND_HEIGHT - 8;
+      // v17: scale the height so the prompt stays above the scaled fighter.
+      h *= this.fighterScale;
       var scale = t.scale;
       var sx = f.x * scale;
       var sy = t.groundY - (f.y + h) * scale;

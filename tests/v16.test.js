@@ -125,10 +125,11 @@ test('v16: swapped lines have no em/en dashes', () => {
   }
 });
 
-test('v16: SW cache is echo-bout-v23 and v22 is gone', () => {
+test('v16: SW cache is echo-bout-v24 and v22/v23 are gone', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v23'") !== -1, 'cache is echo-bout-v23');
+  assert.ok(sw.indexOf("'echo-bout-v24'") !== -1, 'cache is echo-bout-v24');
   assert.ok(sw.indexOf("'echo-bout-v22'") === -1, 'old v22 cache name gone');
+  assert.ok(sw.indexOf("'echo-bout-v23'") === -1, 'old v23 cache name gone');
 });
 
 test('v16: echo_ai.js documents the v16 swap in the adaptationBreakdown comment', () => {
