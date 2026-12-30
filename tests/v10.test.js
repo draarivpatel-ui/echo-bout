@@ -1,6 +1,6 @@
 'use strict';
 /* v10 tests: Post-Match Adaptation Breakdown & "Break the Mirror"
- * Counter-Habit Drill, 3-jam metadata parity, and SW echo-bout-v25.
+ * Counter-Habit Drill, 3-jam metadata parity, and SW echo-bout-v26.
  * Covers: adaptationBreakdown purity (top exploited move, ECHO READ!
  * count, adaptation shift across rounds, drill CTA), counterHabitDrill
  * presets for all 7 tracked habits, drill end-to-end vs EchoGhost,
@@ -287,10 +287,10 @@ test('v10: zero eyebrow or subtext above the title (h1 is first in the menu)', (
     'menu section opens directly with the h1 title');
 });
 
-// ============================================ v10: SW echo-bout-v25
-test('v10: sw.js cache is echo-bout-v25 and v16 is gone', () => {
+// ============================================ v10: SW echo-bout-v26
+test('v10: sw.js cache is echo-bout-v26 and v16 is gone', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v25'") !== -1, 'cache is echo-bout-v25');
+  assert.ok(sw.indexOf("'echo-bout-v26'") !== -1, 'cache is echo-bout-v26');
   assert.ok(sw.indexOf("'echo-bout-v16'") === -1, 'v16 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v15'") === -1, 'v15 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v11'") === -1, 'v11 cache name removed');

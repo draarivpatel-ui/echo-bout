@@ -57,6 +57,7 @@
     this.frameData = null; // {p1: {...}, p2: {...}} readouts for training
     this.banner = null;    // {text, sub, frames}
     this.echoProfileText = '';
+    this.echoCardOpen = false;
     this.habitLockText = ''; // v9: compact live habit-lock readout for the HUD
     // v14 P0-1: live Round 1 "Echo watching..." emerging-habit readout
     this.emergingHabitText = '';
@@ -379,24 +380,24 @@
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (snap) this.drawHud(snap, t);
-    // v11: screen-space overlays that must stay readable at any canvas size.
-    if (snap && snap.echoReadFlashFrames > 0 && snap.echoReadKind) {
-      this.drawEchoReadCue(snap, t);
-    }
-    // v13: impact hit-flash and combo rank callout (screen space).
     this.drawHitFlash(t);
-    this.drawComboRank(t);
-    this.drawCallouts(t);
-    // v14 P0-2: rotating Round 1 contextual control hint (bottom-center).
-    if (this.controlHintText) this.drawControlHint(t);
-    // v14 P2-1: throw-tech prompt above a grabbed fighter.
-    if (snap && (snap.p1.grabbed || snap.p2.grabbed)) this.drawTechPrompt(snap, t);
-    if (this.banner && this.banner.frames > 0) {
-      this.drawBanner(t);
-    }
-    // v11: the drill goal is drawn LAST so a READY/FIGHT/K.O. banner can
-    // never paint over it; the wrapped goal stays visible for the whole drill.
+    // The open card owns the space between the clock and the fighters.
+    // In a drill, the goal takes this slot and events use the bottom row.
     if (this.drillGoal) this.drawDrillGoal(t);
+    if (!this.echoCardOpen && !this.drillGoal) {
+      var grabbed = snap && (snap.p1.grabbed || snap.p2.grabbed);
+      var reading = snap && snap.echoReadFlashFrames > 0 && snap.echoReadKind;
+      if (grabbed) this.drawTechPrompt(snap, t);
+      else if (reading) this.drawEchoReadCue(snap, t);
+      if (this.banner && this.banner.frames > 0 && !reading && !grabbed) {
+        this.drawBanner(t);
+      } else if (this.comboRankFrames > 0) {
+        this.drawComboRank(t);
+      } else {
+        this.drawCallouts(t);
+      }
+    }
+    if (this.controlHintText) this.drawControlHint(t);
     ctx.restore();
   };
 
@@ -1283,6 +1284,22 @@
     ctx.stroke();
   };
 
+  // Keep the score and goal visible throughout a drill. Prioritize the
+  // actionable grab window, then the learned response and its outcome.
+  Renderer.prototype.drillStatus = function (snap) {
+    if (snap.p1.grabbed && snap.p1.grabTimer > 0) return 'TECH! Press THROW';
+    var last = this.callouts[this.callouts.length - 1];
+    var event = last && last.frames > 0 ? last.text : '';
+    if (snap.echoReadFlashFrames > 0 && snap.echoReadKind) {
+      return 'ECHO READ: ' + snap.echoReadKind;
+    }
+    if (this.banner && this.banner.frames > 0) {
+      return this.banner.text === 'DRILL COMPLETE' ? 'Use Retry Drill to practice again' : this.banner.text;
+    }
+    if (this.comboRankFrames > 0) return this.comboRankText;
+    return event || this.echoProfileText;
+  };
+
   Renderer.prototype.drawHud = function (snap, t) {
     var ctx = this.ctx;
     var self = this;
@@ -1386,14 +1403,15 @@
     comboCounter(snap.p2, w - pad - barW, true);
 
     // echo counter-profile line on its own backing pill
-    if (this.echoProfileText) {
-      var echoFont = Math.max(11, t.h * 0.021);
+    var profileText = this.drillGoal ? this.drillStatus(snap) : this.echoProfileText;
+    if (profileText) {
+      var echoFont = Math.max(12 * this.dpr, t.h * 0.021);
       ctx.font = '600 ' + echoFont + 'px system-ui, sans-serif';
-      var echoW = Math.min(ctx.measureText(this.echoProfileText).width, w - pad * 2 - 24);
+      var echoW = Math.min(ctx.measureText(profileText).width, w - pad * 2 - 24);
       this.hudPill(w / 2 - echoW / 2 - 12, t.h * 0.975 - echoFont - 5, echoW + 24, echoFont + 14, 7);
       ctx.fillStyle = '#39e6ff';
       ctx.textAlign = 'center';
-      ctx.fillText(this.echoProfileText, w / 2, t.h * 0.975, echoW);
+      ctx.fillText(profileText, w / 2, t.h * 0.975, echoW);
     }
 
     // v9: compact live Habit-Lock indicator. Shown when the Echo Ghost has
@@ -1401,10 +1419,10 @@
     // centered, on the same dark backing pill for >= 7:1 contrast. Zero
     // clutter: a single compact line, clamped to canvas width.
     if (this.habitLockText) {
-      var lockFont = Math.max(11, t.h * 0.022);
+      var lockFont = Math.max(12 * this.dpr, t.h * 0.022);
       ctx.font = '800 ' + lockFont + 'px system-ui, sans-serif';
       var lockW = Math.min(ctx.measureText(this.habitLockText).width, w - pad * 2 - 24);
-      var lockY = this.echoProfileText ? t.h * 0.975 - echoFont - 22 : t.h * 0.975;
+      var lockY = profileText ? t.h * 0.975 - echoFont - 22 : t.h * 0.975;
       this.hudPill(w / 2 - lockW / 2 - 12, lockY - lockFont - 5, lockW + 24, lockFont + 14, 7);
       ctx.fillStyle = '#ffd23e';
       ctx.textAlign = 'center';
@@ -1419,7 +1437,7 @@
       var emergeFont = Math.max(11, t.h * 0.021);
       ctx.font = '600 ' + emergeFont + 'px system-ui, sans-serif';
       var emergeW = Math.min(ctx.measureText(this.emergingHabitText).width, w - pad * 2 - 24);
-      var emergeY = this.echoProfileText ? t.h * 0.975 - echoFont - 22 : t.h * 0.975;
+      var emergeY = profileText ? t.h * 0.975 - echoFont - 22 : t.h * 0.975;
       this.hudPill(w / 2 - emergeW / 2 - 12, emergeY - emergeFont - 5, emergeW + 24, emergeFont + 14, 7);
       ctx.fillStyle = '#9fe8ff';
       ctx.textAlign = 'center';
@@ -1430,7 +1448,7 @@
     // Box width is dynamically sized to the widest line so long frame-data
     // strings (e.g. "special f9 [ACTIVE] 8/4/16 dmg=18 reach=78") never
     // overflow past the right border. Clamped inside canvas bounds.
-    if (this.mode === 'training' && this.frameData) {
+    if (this.mode === 'training' && this.frameData && !this.drillGoal) {
       ctx.textAlign = 'left';
       ctx.font = '12px ui-monospace, monospace';
       var lines = this.frameData;
@@ -1659,11 +1677,12 @@
     ctx.fillRect(0, t.h * 0.56 - 1, t.w, 1);
     ctx.fillStyle = '#fff';
     ctx.font = '900 ' + Math.max(30, t.h * 0.09) + 'px system-ui, sans-serif';
-    ctx.fillText(b.text, t.w / 2, t.h * 0.47);
+    var maxWidth = t.w - 24 * this.dpr;
+    ctx.fillText(b.text, t.w / 2, t.h * 0.47, maxWidth);
     if (b.sub) {
       ctx.font = '600 ' + Math.max(14, t.h * 0.03) + 'px system-ui, sans-serif';
       ctx.fillStyle = '#ffd23e';
-      ctx.fillText(b.sub, t.w / 2, t.h * 0.53);
+      ctx.fillText(b.sub, t.w / 2, t.h * 0.53, maxWidth);
     }
     ctx.globalAlpha = 1;
   };

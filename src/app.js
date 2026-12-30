@@ -274,10 +274,10 @@
     this.emergingHabitTimer = 0;
     // v14 P0-2: rotating Round 1 contextual control hints
     this.round1Hints = [
+      'A / D move   ·   J light   ·   K heavy   ·   E throw up close',
       'Hold BACK to guard. Hold DOWN to crouch-block lows.',
       'Press THROW (E) to beat guards. Press THROW again within 6 frames to tech their throw.',
       'DASH (L) through an attack to parry it.',
-      'Press J for Light, K for Heavy. Mix them up to keep Echo guessing.',
       'Build Echo Meter by fighting. At 50% press Q to unleash Echo Surge.'
     ];
     this.hintTimer = 0;
@@ -561,9 +561,9 @@
     this.emergingHabitTimer = 0;
     this.renderer.emergingHabitText = '';
     this.hintTimer = 0;
-    this.currentHint = this.round1Hints[0];
+    this.currentHint = 'Watch Blue repeat close throws.';
     this.renderer.controlHintText = this.currentHint;
-    this.renderer.setBanner('GUIDED DEMO', 'Watch Blue repeat close throws.', 110);
+    this.renderer.setBanner('GUIDED DEMO', 'Round 1 of 3', 110);
     this.hideMenu();
     this.snap = this.match.snapshot();
     this.announce('Guided demo match started. Round 1.');
@@ -1074,7 +1074,8 @@
         // throw tech, and parry timing without opening the controls panel.
         this.hintTimer++;
         if (this.mode === 'demo') {
-          this.currentHint = 'Close throws landed by Blue: ' + this.snap.stats.p1Throws;
+          var throws = this.snap.stats.p1Throws;
+          this.currentHint = 'Blue landed ' + throws + (throws === 1 ? ' throw' : ' throws');
           this.renderer.controlHintText = this.currentHint;
         } else if (this.hintTimer >= 180) {
           this.hintTimer = 0;
@@ -1083,6 +1084,11 @@
           this.renderer.controlHintText = this.currentHint;
         }
       }
+    }
+
+    // Count completed throws and credited escapes, never attempts or flashes.
+    if (this.mode === 'demo' && this.snap.round === 2) {
+      this.renderer.echoProfileText = this.demoThrowScore(this.snap.stats);
     }
 
     // training replay buffer (ring of snapshots)
@@ -1145,10 +1151,6 @@
         this.renderer.addCallout('PARRY!', '#ffe14d', 50);
       } else if (cev.type === 'throwTech') {
         this.renderer.addCallout('THROW TECH!', '#9fe8ff', 60);
-        if (this.mode === 'demo' && this.snap.round === 2) {
-          var escapes = this.snap.stats.p2Techs - this.demo.techBaseline;
-          if (escapes > 0) this.renderer.echoProfileText = 'Throws escaped by Echo: ' + escapes;
-        }
       } else if (cev.type === 'special') {
         this.renderer.addCallout('ECHO SURGE!', '#39e6ff', 55);
       }
@@ -1374,6 +1376,8 @@
     this.updateHabitLock();
     // v11: persistent wrapped drill goal (title + goal + live progress)
     // drawn every frame in screen space; banners can never overwrite it.
+    this.renderer.banner = null;
+    this.renderer.callouts = [];
     this.renderer.setDrillGoal(drill.title, drill.goal);
     this.renderer.drillProgress = this.drillTracker.progressText();
     this.replayBuffer = [];
@@ -1470,6 +1474,7 @@
     var card = document.getElementById('echo-card');
     if (!card) return;
     var show = this.echoCardVisible && !!this.echoCardLines && !this.isScreenOverlayOpen();
+    this.renderer.echoCardOpen = show;
     card.classList.toggle('hidden', !show);
   };
 
@@ -1541,6 +1546,12 @@
     }
   };
 
+  App.prototype.demoThrowScore = function (stats) {
+    return 'R1  ' + this.demo.firstThrows + ' throws landed' +
+      '   ·   R2  ' + (stats.p1Throws - this.demo.firstThrows) +
+      ' landed, ' + (stats.p2Techs - this.demo.techBaseline) + ' escaped';
+  };
+
   App.prototype.onRoundEnd = function () {
     // Train the Reactive Echo Ghost from this round's recorded habits.
     if (this.recorder && this.recorder.totalFrames > 0) {
@@ -1554,6 +1565,8 @@
       this.echoLevel = Math.min(3, this.match.round);
       this.updateEchoCard();
       this.updateHabitLock();
+      var title = document.getElementById('echo-card-title');
+      if (title) title.textContent = 'ECHO ADAPTING FOR ROUND ' + (this.match.round + 1);
       // Auto-show the card on round end so judges see the adaptation.
       this.setEchoCardVisible(true);
     }
@@ -1582,6 +1595,9 @@
       return;
     }
     // arcade / demo: next round is against the Echo trained on the last round
+    this.setEchoCardVisible(false);
+    var title = document.getElementById('echo-card-title');
+    if (title) title.textContent = 'HOW ECHO LEARNED YOU';
     var nextRound = this.match.round + 1;
     this.match.nextRound();
     var level = Math.min(3, nextRound - 1);
@@ -1606,13 +1622,20 @@
     if (this.mode === 'demo') {
       // Keep the measured habit lock. Use the second line to explain the
       // tactic while it happens, including when a counter misses.
-      this.demo.techBaseline = this.match.stats.p2Techs;
-      this.renderer.echoProfileText = nextRound === 2
-        ? 'Watch Echo try to break the same throws.'
-        : 'Blue switches to strikes from farther out.';
+      if (nextRound === 2) {
+        this.demo.firstThrows = this.match.stats.p1Throws;
+        this.demo.techBaseline = this.match.stats.p2Techs;
+        this.renderer.echoProfileText = this.demoThrowScore(this.match.stats);
+      } else {
+        this.demo.throwScore = this.demoThrowScore(this.match.stats);
+        this.renderer.echoProfileText = 'Blue switches to strikes from farther out.';
+      }
     }
     var arenaName = this.renderer.arena().name;
-    this.renderer.setBanner('ROUND ' + nextRound, arenaName + (this.echoProfile ? ': Echo Ghost' : ''), 110);
+    var intro = this.mode === 'demo' && nextRound === 2
+      ? 'Watch Echo try to break the same throws.'
+      : arenaName + (this.echoProfile ? ': Echo Ghost' : '');
+    this.renderer.setBanner('ROUND ' + nextRound, intro, 110);
     this.announce('Round ' + nextRound + ' on ' + arenaName + '.');
     this.appState = 'playing';
     this.snap = this.match.snapshot();
@@ -1648,6 +1671,9 @@
       this.exploitedHabits()
     );
     this.adaptationLines = breakdown.lines;
+    if (this.mode === 'demo' && this.demo.throwScore && breakdown.drill) {
+      this.adaptationLines[3] = this.demo.throwScore;
+    }
     this.counterDrill = breakdown.drill;
     this.updateAdaptationCard();
     var w = this.match.matchWinner;

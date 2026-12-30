@@ -707,6 +707,32 @@ const SMALL_DESKTOP_SUITE = String.raw`(async function () {
     h1Rect.top >= menuRect.top - 1,
     'h1.top=' + Math.round(h1Rect.top) + ' menu.top=' + Math.round(menuRect.top));
 
+  // Exercise the real short-embed transition, results and drill, including
+  // the scroll container that document-level overflow checks cannot see.
+  B.setMode('demo');
+  B.stepFrames(600);
+  B.renderOnce();
+  const card = document.getElementById('echo-card').getBoundingClientRect();
+  const stage = cv.getBoundingClientRect();
+  const renderer = window.__ECHO_BOUT_APP__.renderer;
+  check('demo: adaptation card fits below the clock and above the fighters',
+    B.getAppState() === 'transition' && card.height > 0 &&
+    card.top >= stage.top + renderer.hudStripBottom / dpr &&
+    card.bottom < stage.top + stage.height * 0.55);
+  B.stepFrames(1800);
+  const result = document.getElementById('overlay');
+  const train = document.getElementById('btn-train-counter');
+  check('demo: breakdown, drill and menu fit without scrolling',
+    B.getAppState() === 'matchEnd' && train.offsetHeight > 0 &&
+    result.scrollHeight === result.clientHeight && result.scrollWidth === result.clientWidth,
+    'extra height=' + (result.scrollHeight - result.clientHeight));
+  train.click();
+  B.stepFrames(150);
+  B.renderOnce();
+  check('demo: drill opens with a clean score and a visible goal',
+    B.getDrillState().progress === '0/3' && renderer.drillGoal &&
+    renderer.drillGoalRect(renderer.worldTransform()).y > renderer.hudStripBottom);
+
   check('v12: no page errors on 640x360', B.errors.length === 0, B.errors.slice(0, 3).join('; '));
   return { results: results };
 })()
@@ -851,7 +877,7 @@ const HTTP_SUITE = String.raw`
   check('http: service worker registered (offline cache)', swRegs > 0, 'regs=' + swRegs);
   let cacheKeys = [];
   try { cacheKeys = await caches.keys(); } catch (e) { /* ignore */ }
-  check('http: SW cache is echo-bout-v25', cacheKeys.indexOf('echo-bout-v25') !== -1,
+  check('http: SW cache is echo-bout-v26', cacheKeys.indexOf('echo-bout-v26') !== -1,
     JSON.stringify(cacheKeys));
   B.setMode('arcade');
   B.stepFrames(130);

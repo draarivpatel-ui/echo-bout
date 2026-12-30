@@ -2,7 +2,7 @@
 /* v14 tests: P0-1 (Round 1 emerging-habit indicator), P0-2 (rotating
  * control hints), P1-1 (input buffering), P1-2 (ECHO_READ_COOLDOWN 30),
  * P1-3 (Guided Demo recommended highlight), P2-1 (throw-tech prompt),
- * SW cache bump to echo-bout-v25.
+ * SW cache bump to echo-bout-v26.
  *
  * Run with: node --test tests/ */
 const test = require('node:test');
@@ -327,7 +327,7 @@ test('v14 P0-2: app.js initializes hints in startArcade and startDemo', () => {
   // Both startArcade and startDemo should set currentHint.
   const arcadeMatch = appSrc.match(/startArcade[\s\S]*?currentHint = this\.round1Hints\[0\]/);
   assert.ok(arcadeMatch, 'startArcade initializes currentHint');
-  const demoMatch = appSrc.match(/startDemo[\s\S]*?currentHint = this\.round1Hints\[0\]/);
+  const demoMatch = appSrc.match(/startDemo[\s\S]*?currentHint = 'Watch Blue repeat close throws\.'/);
   assert.ok(demoMatch, 'startDemo initializes currentHint');
 });
 
@@ -416,9 +416,9 @@ test('v14 P2-1: drawTechPrompt draws TECH label', () => {
 });
 
 // ================================================== SW cache bump
-test('v14: SW cache is echo-bout-v25', () => {
-  assert.ok(swSrc.indexOf("'echo-bout-v25'") !== -1,
-    'cache is echo-bout-v25');
+test('v14: SW cache is echo-bout-v26', () => {
+  assert.ok(swSrc.indexOf("'echo-bout-v26'") !== -1,
+    'cache is echo-bout-v26');
   assert.ok(swSrc.indexOf("'echo-bout-v20'") === -1,
     'v20 cache name removed');
 });

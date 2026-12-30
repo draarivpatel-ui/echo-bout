@@ -1,7 +1,7 @@
 'use strict';
 /* v13.3 regression tests:
  * P1-1: personal-name-free, vendor-free unified AI disclosure.
- * P2-2: network-first service worker (echo-bout-v25) with cache fallback.
+ * P2-2: network-first service worker (echo-bout-v26) with cache fallback.
  * The SW behavioral tests run the real sw.js source inside a node:vm
  * sandbox with mocked caches/fetch/Response, so the actual shipping worker
  * logic is exercised: offline reload serves all 9 precached assets, and
@@ -47,9 +47,9 @@ test('v13.3: disclosure text contains no personal name and no AI vendor names', 
 });
 
 // ------------------------------------------------- P2-2 SW static structure
-test('v13.3: SW cache is echo-bout-v25 and older cache names are gone', () => {
+test('v13.3: SW cache is echo-bout-v26 and older cache names are gone', () => {
   const sw = read('sw.js');
-  assert.ok(sw.indexOf("'echo-bout-v25'") !== -1, 'cache is echo-bout-v25');
+  assert.ok(sw.indexOf("'echo-bout-v26'") !== -1, 'cache is echo-bout-v26');
   assert.ok(sw.indexOf("'echo-bout-v23'") === -1, 'v23 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v22'") === -1, 'v22 cache name removed');
   assert.ok(sw.indexOf("'echo-bout-v19'") === -1, 'v19 cache name removed');
@@ -146,8 +146,8 @@ function precacheAssets() {
 test('v13.3: SW install precaches all 9 runtime assets', async () => {
   const h = loadSw(function () { return Promise.reject(new Error('offline')); });
   await dispatchLifeCycle(h, 'install');
-  const store = h.stores.get('echo-bout-v25');
-  assert.ok(store, 'echo-bout-v25 cache created');
+  const store = h.stores.get('echo-bout-v26');
+  assert.ok(store, 'echo-bout-v26 cache created');
   const assets = precacheAssets();
   assert.equal(assets.length, 9, 'precache list has 9 assets');
   for (const a of assets) {
@@ -164,7 +164,7 @@ test('v13.3: online fetch serves the fresh network response and updates the cach
   const resp = await event.respondWithPromise;
   assert.equal(resp.marker, 'fresh:./index.html', 'fresh network response wins over the precached copy');
   await event.waitUntilPromise;
-  const store = h.stores.get('echo-bout-v25');
+  const store = h.stores.get('echo-bout-v26');
   assert.equal(store.get('./index.html').marker, 'fresh:./index.html',
     'cache updated with the fresh 200 response');
 });
@@ -213,6 +213,6 @@ test('v13.3: activate prunes old echo-bout caches only', async () => {
   assert.ok(!h.stores.has('echo-bout-v19'), 'old v19 cache pruned');
   assert.ok(!h.stores.has('echo-bout-v18'), 'old v18 cache pruned');
   assert.ok(!h.stores.has('echo-bout-v17'), 'old v17 cache pruned');
-  assert.ok(h.stores.has('echo-bout-v25'), 'current cache kept');
+  assert.ok(h.stores.has('echo-bout-v26'), 'current cache kept');
   assert.ok(h.stores.has('other-app-cache'), 'other apps caches never touched');
 });

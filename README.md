@@ -25,8 +25,8 @@ This is an AI-assisted entry. AI coding tools wrote most of the code and tests u
 
 ## Guided exhibition and portrait framing
 
-- In the Guided Judge Demo, watch Blue land throws, Echo break the repeated grabs, and Blue switch to strikes. The counters come from the same learned profile and combat rules as Arcade. The results screen opens the drill for a linked habit.
-- Portrait play follows both fighters, pulling back as they separate. Reduced motion keeps the full stage in view. Short embeds reserve space below the fighters for hints.
+- In the Guided Judge Demo, watch Blue land throws, Echo break the repeated grabs, and Blue switch to strikes. The counters come from the same learned profile and combat rules as Arcade. The live throw comparison and results use completed throws and credited escapes in round two. The results screen opens the drill for a linked habit.
+- Portrait play follows both fighters, pulling back as they separate. Reduced motion keeps the full stage in view. Arcade opens with movement and attack keys. In short embeds the full results and replay controls fit together. Scored drills use the frame panel space for the goal and progress, with live events below the fighters.
 
 ## v17 Highlights
 
@@ -214,7 +214,7 @@ and a clearly marked gold `1` touch button appears while the mode is on.
 - HUD buttons and all 9 touch controls >= 44x44px on mobile with >= 3.5:1 border contrast and visible focus outlines
 - HTML5 Gamepad API support (including LB throw / RB surge)
 - Multi-touch virtual controls on mobile (D-pad + 5-button action pad)
-- PWA: offline-capable via service worker (`echo-bout-v25` cache, network-first with cache fallback, synchronous `waitUntil` cache writes, navigation-only HTML fallback), installable manifest
+- PWA: offline-capable via service worker (`echo-bout-v26` cache, network-first with cache fallback, synchronous `waitUntil` cache writes, navigation-only HTML fallback), installable manifest
 - Fullscreen toggle from the HUD (renderer resizes on `fullscreenchange`)
 - Safe-centered overlays: titles never clip above y=0 at scrollTop 0 on short iframes or narrow phones (v11)
 - Zero external URLs, zero CDN dependencies, zero npm dependencies
@@ -235,7 +235,7 @@ npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge,
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 80, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v14.test.js` 48, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v13.test.js` 38, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/v17.test.js` 22, `tests/v121.test.js` 20, `tests/v131.test.js` 15, `tests/hygiene.test.js` 14, `tests/v12.test.js` 12, `tests/v133.test.js` 10, `tests/v134.test.js` 10, `tests/v16.test.js` 9, `tests/v15.test.js` 5, `tests/judge.test.js` 6 (723 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 80, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v14.test.js` 48, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v13.test.js` 38, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/v17.test.js` 22, `tests/v121.test.js` 20, `tests/v131.test.js` 15, `tests/hygiene.test.js` 14, `tests/v12.test.js` 12, `tests/v133.test.js` 10, `tests/v134.test.js` 10, `tests/v16.test.js` 9, `tests/v15.test.js` 5, `tests/judge.test.js` 13 (730 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run
@@ -252,7 +252,7 @@ src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free), throw/
 src/audio.js          procedural Web Audio SFX (seeded mulberry32 noise, lazy init)
 src/renderer.js       canvas renderer: 3 arenas, layered fighters, HUD + Echo Meter, callouts, FX
 src/app.js            input (keyboard/gamepad/touch/1-button), modes, attract mode, loop, replay, pause
-sw.js                 offline cache echo-bout-v25 (http/https only, network-first with cache fallback, navigation-only HTML fallback)
+sw.js                 offline cache echo-bout-v26 (http/https only, network-first with cache fallback, navigation-only HTML fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages
