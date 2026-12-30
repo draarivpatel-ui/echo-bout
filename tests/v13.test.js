@@ -5,7 +5,7 @@
  * inactive), combo rank tier mapping (CLEAN/SHARP/PHANTOM/UNTOUCHABLE
  * thresholds), reduced-motion guards in renderer and engine helpers,
  * renderer method presence, audio export presence, app wiring, SW cache
- * bump to echo-bout-v26, and zero em/en dashes in changed files.
+ * bump to echo-bout-v27, and zero em/en dashes in changed files.
  * Run with: node --test tests/ */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -328,8 +328,8 @@ test('v13: app.js sets combo rank callout on combo events', () => {
 });
 
 // ================================================== SW cache bump
-test('v13: SW cache is echo-bout-v26', () => {
-  assert.ok(swSrc.indexOf("'echo-bout-v26'") !== -1, 'SW cache is echo-bout-v26');
+test('v13: SW cache is echo-bout-v27', () => {
+  assert.ok(swSrc.indexOf("'echo-bout-v27'") !== -1, 'SW cache is echo-bout-v27');
   assert.ok(swSrc.indexOf("'echo-bout-v16'") === -1, 'old v16 cache name gone');
   assert.ok(swSrc.indexOf("'echo-bout-v15'") === -1, 'old v15 cache name gone');
 });

@@ -153,8 +153,8 @@ test('v12: touch detection is wrapped in try/catch for safety', () => {
 });
 
 // ============================================================ SW + invariants
-test('v12: SW cache is echo-bout-v26', () => {
-  assert.ok(swSrc.indexOf("'echo-bout-v26'") !== -1, 'SW cache is echo-bout-v26');
+test('v12: SW cache is echo-bout-v27', () => {
+  assert.ok(swSrc.indexOf("'echo-bout-v27'") !== -1, 'SW cache is echo-bout-v27');
   assert.ok(swSrc.indexOf("'echo-bout-v16'") === -1, 'old v16 cache name gone');
   assert.ok(swSrc.indexOf("'echo-bout-v15'") === -1, 'old v15 cache name gone');
   assert.ok(swSrc.indexOf("'echo-bout-v14'") === -1, 'old v14 cache name gone');

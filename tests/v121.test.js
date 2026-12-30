@@ -13,7 +13,7 @@
  * padding/font shrinking in the same breakpoint, keeping one crisp ~26px row
  * and giving the canvas >= 295px height.
  *
- * SW cache bumped echo-bout-v16 -> echo-bout-v26.
+ * SW cache bumped echo-bout-v16 -> echo-bout-v27.
  *
  * Run with: node --test tests/ */
 const test = require('node:test');
@@ -164,8 +164,8 @@ test('v12.1: P2-2 canvas height >= 295px at 640x360 with single-row HUD', () => 
 });
 
 // ================================================== SW cache bump
-test('v12.1: SW cache is echo-bout-v26', () => {
-  assert.ok(swSrc.indexOf("'echo-bout-v26'") !== -1, 'SW cache is echo-bout-v26');
+test('v12.1: SW cache is echo-bout-v27', () => {
+  assert.ok(swSrc.indexOf("'echo-bout-v27'") !== -1, 'SW cache is echo-bout-v27');
   assert.ok(swSrc.indexOf("'echo-bout-v16'") === -1, 'old v16 cache name gone');
   assert.ok(swSrc.indexOf("'echo-bout-v15'") === -1, 'old v15 cache name gone');
 });

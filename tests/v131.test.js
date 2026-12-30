@@ -278,7 +278,7 @@ test('v13.1: repo-wide scan finds zero AI vendor or model names', () => {
 });
 
 test('v13.1: index.html and README carry the unified truthful AI disclosure', () => {
-  const sentence = 'AI coding tools wrote most of the code and tests under solo human direction.';
+  const sentence = 'AI coding tools wrote most of the code and tests.';
   const html = read('index.html');
   const readme = read('README.md');
   assert.ok(html.indexOf(sentence) !== -1, 'index.html disclosure uses the unified wording');

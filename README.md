@@ -12,7 +12,7 @@ Repo: https://github.com/draarivpatel-ui/echo-bout
 
 ## AI-Assistance Disclosure
 
-This is an AI-assisted entry. AI coding tools wrote most of the code and tests under solo human direction. All game code in this repo is original and written for this jam. No third-party game code, engines, or assets are included. The simulation, AI, renderer, audio, tests, and tooling are all first-party, zero-dependency JavaScript.
+This is an AI-assisted entry. AI coding tools wrote most of the code and tests. All game code in this repo is original and written for this jam. No third-party game code, engines, or assets are included. The simulation, AI, renderer, audio, tests, and tooling are all first-party, zero-dependency JavaScript.
 
 ## The Hook: Reactive Round Ghost
 
@@ -41,7 +41,7 @@ This is an AI-assisted entry. AI coding tools wrote most of the code and tests u
 
 ## v13.3 Highlights
 
-- **Personal-name-free AI disclosure (P1-1)**: the menu disclosure, README AI-Assistance Disclosure, and the paste-ready itch.io description now read "AI coding tools wrote most of the code and tests under solo human direction." with no personal name and no AI vendor names, so the entry stays safe for anonymous or judge-blind review. `tests/v133.test.js` pins the unified wording and scans the disclosure for personal names.
+- **Personal-name-free AI disclosure (P1-1)**: the menu disclosure, README AI-Assistance Disclosure, and the paste-ready itch.io description now read "AI coding tools wrote most of the code and tests." with no personal name and no AI vendor names, so the entry stays safe for anonymous or judge-blind review. `tests/v133.test.js` pins the unified wording and scans the disclosure for personal names.
 - **Network-first service worker (P2-2)**: `sw.js` previously used a cache-first strategy, so a judge who visited before an update could be served a stale build on their first return visit. All GET requests now try the network first, every 200 response updates the cache, and the cache is only used as a fallback when the network fails (page navigations fall back to the cached HTML shell; other misses get a real network error). SW cache bumped to `echo-bout-v19`. Offline play is unchanged: `tests/v133.test.js` runs the real `sw.js` in a sandboxed harness and verifies an offline reload still serves all 9 precached assets and that fresh network responses win and update the cache when online.
 
 ## v13.2 Highlights
@@ -50,7 +50,7 @@ This is an AI-assisted entry. AI coding tools wrote most of the code and tests u
 
 ## v13.1 Highlights
 
-- **Truthful vendor-free AI disclosure (P1)**: the menu disclosure now reads "AI coding tools wrote most of the code and tests under solo human direction.", unified with the README's AI-Assistance Disclosure section, and every AI vendor or model name was purged from the repo (runtime files, tests, scripts, and docs). A repo-wide scan test re-verifies zero hits on every `npm test`.
+- **Truthful vendor-free AI disclosure (P1)**: the menu disclosure now reads "AI coding tools wrote most of the code and tests.", unified with the README's AI-Assistance Disclosure section, and every AI vendor or model name was purged from the repo (runtime files, tests, scripts, and docs). A repo-wide scan test re-verifies zero hits on every `npm test`.
 - **Combo rank callout clears the drill goal box (P2-1)**: the v13 combo rank pill sat exactly where the v11 drill goal box paints (full width, just below the HUD strip, drawn last), so it was hidden during counter-habit drills. `Renderer.prototype.drillGoalRect(t)` now exposes the drill box geometry (pinned against the box actually painted by unit tests), and `drawComboRank` moves the pill to a stable slot below the box (falling back above it on very short canvases) so both stay readable with zero overlap at any canvas size.
 - **Reduced-motion moving sparks fully suppressed (P2-2)**: `addImpactSparks` used to spawn half sparks and `drawImpactSparks` drew every 2nd spark under `prefers-reduced-motion: reduce`, contradicting the README's "suppressed" claim. Both now fully suppress moving impact sparks (zero spawned, nothing drawn, including in-flight sparks when the preference toggles mid-bout); engine hit-spark particles and dust stay thinned. Simulation determinism is untouched (pinned by a snapshot-parity test).
 - **Regression tests**: `tests/v131.test.js` (15 tests) pins the drill-box geometry mirror, combo pill non-overlap across canvas sizes and the whole callout lifetime, on-canvas clamping, zero spark spawn/draw under reduced motion, simulation parity with renderer FX interleaved, the repo-wide vendor-name scan, and the unified disclosure wording.
@@ -214,7 +214,7 @@ and a clearly marked gold `1` touch button appears while the mode is on.
 - HUD buttons and all 9 touch controls >= 44x44px on mobile with >= 3.5:1 border contrast and visible focus outlines
 - HTML5 Gamepad API support (including LB throw / RB surge)
 - Multi-touch virtual controls on mobile (D-pad + 5-button action pad)
-- PWA: offline-capable via service worker (`echo-bout-v26` cache, network-first with cache fallback, synchronous `waitUntil` cache writes, navigation-only HTML fallback), installable manifest
+- PWA: offline-capable via service worker (`echo-bout-v27` cache, network-first with cache fallback, synchronous `waitUntil` cache writes, navigation-only HTML fallback), installable manifest
 - Fullscreen toggle from the HUD (renderer resizes on `fullscreenchange`)
 - Safe-centered overlays: titles never clip above y=0 at scrollTop 0 on short iframes or narrow phones (v11)
 - Zero external URLs, zero CDN dependencies, zero npm dependencies
@@ -252,7 +252,7 @@ src/echo_ai.js        Reactive Echo Ghost learning + policies (DOM-free), throw/
 src/audio.js          procedural Web Audio SFX (seeded mulberry32 noise, lazy init)
 src/renderer.js       canvas renderer: 3 arenas, layered fighters, HUD + Echo Meter, callouts, FX
 src/app.js            input (keyboard/gamepad/touch/1-button), modes, attract mode, loop, replay, pause
-sw.js                 offline cache echo-bout-v26 (http/https only, network-first with cache fallback, navigation-only HTML fallback)
+sw.js                 offline cache echo-bout-v27 (http/https only, network-first with cache fallback, navigation-only HTML fallback)
 manifest.webmanifest  PWA manifest (inline data: icon)
 LICENSE               MIT License
 .nojekyll             0-byte, for GitHub Pages

@@ -877,7 +877,7 @@ const HTTP_SUITE = String.raw`
   check('http: service worker registered (offline cache)', swRegs > 0, 'regs=' + swRegs);
   let cacheKeys = [];
   try { cacheKeys = await caches.keys(); } catch (e) { /* ignore */ }
-  check('http: SW cache is echo-bout-v26', cacheKeys.indexOf('echo-bout-v26') !== -1,
+  check('http: SW cache is echo-bout-v27', cacheKeys.indexOf('echo-bout-v27') !== -1,
     JSON.stringify(cacheKeys));
   B.setMode('arcade');
   B.stepFrames(130);
