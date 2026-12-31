@@ -821,3 +821,375 @@ test('P2-6: app.js arms the scroll guard only during live play', () => {
   assert.ok(/appState === 'playing'/.test(m[1]), 'guard requires the playing state');
   assert.ok(/!self\.paused|!\.paused/.test(m[1]), 'guard respects pause');
 });
+
+// ------------------------------- v20: gamepad completeness (pause, rematch,
+// disconnect safety, padPrev reset, deadzones, dpad). These drive the real
+// pollGamepad / attach source extracted from app.js, following the P1-3 pattern.
+
+// Extract InputManager + attach + pollGamepad (everything from KEY_MAP
+// through the end of pollGamepad) so event-listener tests and polling tests
+// share one realistic constructor.
+function loadInputManagerFull(nav, doc) {
+  const chunk = appSrc.match(
+    /var KEY_MAP = \{[\s\S]*?InputManager\.prototype\.pollGamepad = function[\s\S]*?\n  \};/);
+  assert.ok(chunk, 'full input chunk (KEY_MAP..pollGamepad) extracted from app.js');
+  const mockDoc = doc || { addEventListener: function () {}, hidden: false, activeElement: null };
+  const factory = new Function('navigator', 'document', chunk[0] + '\nreturn InputManager;');
+  return factory(nav, mockDoc);
+}
+
+function makePad(buttons, axes) {
+  const btns = [];
+  for (let i = 0; i < 16; i++) btns.push({ pressed: false });
+  if (buttons) for (const i of buttons) btns[i] = { pressed: true };
+  return { connected: true, buttons: btns, axes: axes || [0, 0] };
+}
+
+function navWithPads(pads) {
+  return { getGamepads: () => pads };
+}
+
+// ---- Start (button 9) edge-triggers pause, holding does not re-trigger
+test('v20: Start button 9 edge-triggers __pause exactly once per press', () => {
+  const pad = makePad([9]);
+  const IM = loadInputManagerFull(navWithPads([pad]));
+  const im = new IM();
+
+  im.pollGamepad();
+  assert.equal(im.justPressed.__pause, true, 'first press fires __pause edge');
+  assert.equal(im.padPrev.__pause, true, 'padPrev tracks the held Start button');
+  assert.equal(im.held.__pause, undefined, 'system buttons never enter held');
+
+  // Holding Start across frames must not re-fire the edge.
+  im.justPressed = {};
+  im.pollGamepad();
+  assert.equal(im.justPressed.__pause, undefined, 'held Start does not re-trigger');
+
+  // Release, then press again: a fresh edge fires.
+  const released = makePad([]);
+  const IM2 = loadInputManagerFull(navWithPads([released]));
+  const im2 = new IM2();
+  im2.padPrev.__pause = true; // simulate previously held
+  im2.pollGamepad();
+  assert.equal(im2.padPrev.__pause, false, 'release clears padPrev.__pause');
+  assert.equal(im2.justPressed.__pause, undefined, 'release fires no edge');
+
+  const pressed = makePad([9]);
+  const IM3 = loadInputManagerFull(navWithPads([pressed]));
+  const im3 = new IM3();
+  im3.padPrev.__pause = false;
+  im3.pollGamepad();
+  assert.equal(im3.justPressed.__pause, true, 're-press after release fires a fresh edge');
+});
+
+// ---- Select (button 8) edge-triggers rematch, holding does not re-trigger
+test('v20: Select button 8 edge-triggers __rematch exactly once per press', () => {
+  const pad = makePad([8]);
+  const IM = loadInputManagerFull(navWithPads([pad]));
+  const im = new IM();
+
+  im.pollGamepad();
+  assert.equal(im.justPressed.__rematch, true, 'first press fires __rematch edge');
+  assert.equal(im.padPrev.__rematch, true, 'padPrev tracks the held Select button');
+  assert.equal(im.held.__rematch, undefined, 'system buttons never enter held');
+
+  im.justPressed = {};
+  im.pollGamepad();
+  assert.equal(im.justPressed.__rematch, undefined, 'held Select does not re-trigger');
+});
+
+// ---- Start and Select are independent edges
+test('v20: Start and Select edges are tracked independently', () => {
+  const pad = makePad([8, 9]);
+  const IM = loadInputManagerFull(navWithPads([pad]));
+  const im = new IM();
+  im.pollGamepad();
+  assert.equal(im.justPressed.__pause, true, 'Start edge fires');
+  assert.equal(im.justPressed.__rematch, true, 'Select edge fires');
+});
+
+// ---- Disconnect via polling: zero connected pads clears stuck state
+test('v20: polling with zero connected pads releases stuck held state and padPrev', () => {
+  const pad = makePad([0, 14]); // A (light) + dpad left held
+  const IM = loadInputManagerFull(navWithPads([pad]));
+  const im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.light, true, 'light held before disconnect');
+  assert.equal(im.held.left, true, 'left held before disconnect');
+  assert.equal(im.padPrev.light, true, 'padPrev.light set before disconnect');
+  assert.equal(im.padPrev.left, true, 'padPrev.left set before disconnect');
+
+  // Controller unplugged: getGamepads returns all-disconnected pads.
+  const disconnectedPad = makePad([0, 14]);
+  disconnectedPad.connected = false;
+  const IM2 = loadInputManagerFull(navWithPads([disconnectedPad]));
+  const im2 = new IM2();
+  // Copy the stuck state from the first poller.
+  im2.held = { light: true, left: true };
+  im2.padPrev = { light: true, left: true, __pause: false, __rematch: false };
+  im2.pollGamepad();
+  assert.equal(im2.held.light, false, 'stuck light released on disconnect');
+  assert.equal(im2.held.left, false, 'stuck left released on disconnect');
+  assert.equal(im2.padPrev.light, false, 'padPrev.light cleared on disconnect');
+  assert.equal(im2.padPrev.left, false, 'padPrev.left cleared on disconnect');
+});
+
+// ---- Disconnect via polling: completely empty pads array
+test('v20: polling with an empty pads array releases stuck held state', () => {
+  const IM = loadInputManagerFull(navWithPads([]));
+  const im = new IM();
+  im.held = { light: true, right: true };
+  im.padPrev = { light: true, right: true };
+  im.pollGamepad();
+  assert.equal(im.held.light, false, 'held.light released with empty pads');
+  assert.equal(im.held.right, false, 'held.right released with empty pads');
+  assert.equal(im.padPrev.light, false, 'padPrev.light cleared with empty pads');
+  assert.equal(im.padPrev.right, false, 'padPrev.right cleared with empty pads');
+});
+
+// ---- Disconnect via gamepaddisconnected event listener
+test('v20: gamepaddisconnected event releases stuck held state and padPrev', () => {
+  const pad = makePad([0, 15]); // A (light) + dpad right
+  const IM = loadInputManagerFull(navWithPads([pad]));
+  const im = new IM();
+
+  // Wire attach to a mock target that can fire gamepaddisconnected.
+  const listeners = {};
+  const mockTarget = {
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    fire: (type, ev) => { if (listeners[type]) listeners[type](ev || {}); }
+  };
+  im.attach(mockTarget);
+
+  // Poll once to establish held state.
+  im.pollGamepad();
+  assert.equal(im.held.light, true, 'light held before disconnect event');
+  assert.equal(im.held.right, true, 'right held before disconnect event');
+
+  // Fire the disconnect event.
+  mockTarget.fire('gamepaddisconnected');
+  assert.equal(im.held.light, false, 'held.light released by disconnect event');
+  assert.equal(im.held.right, false, 'held.right released by disconnect event');
+  assert.equal(im.padPrev.light, false, 'padPrev.light cleared by disconnect event');
+  assert.equal(im.padPrev.right, false, 'padPrev.right cleared by disconnect event');
+});
+
+// ---- gamepaddisconnected does not wipe padPrev entries that are already false
+test('v20: gamepaddisconnected only releases active padPrev entries', () => {
+  const IM = loadInputManagerFull(navWithPads([]));
+  const im = new IM();
+  const listeners = {};
+  const mockTarget = {
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    fire: (type, ev) => { if (listeners[type]) listeners[type](ev || {}); }
+  };
+  im.attach(mockTarget);
+
+  // Simulate: light was held (padPrev.light=true), heavy was released (padPrev.heavy=false).
+  im.held = { light: true, heavy: false };
+  im.padPrev = { light: true, heavy: false };
+  mockTarget.fire('gamepaddisconnected');
+  assert.equal(im.held.light, false, 'active entry released');
+  assert.equal(im.padPrev.light, false, 'active padPrev cleared');
+  assert.equal(im.padPrev.heavy, false, 'inactive entry untouched');
+});
+
+// ---- resetAllInput (blur) clears padPrev
+test('v20: resetAllInput (blur) clears padPrev along with held and justPressed', () => {
+  const IM = loadInputManagerFull(navWithPads([]));
+  const im = new IM();
+  const listeners = {};
+  const mockTarget = {
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    fire: (type, ev) => { if (listeners[type]) listeners[type](ev || {}); }
+  };
+  im.attach(mockTarget);
+
+  // Simulate active gamepad state.
+  im.held = { light: true, left: true };
+  im.justPressed = { light: true };
+  im.padPrev = { light: true, left: true, __pause: true, __rematch: false };
+
+  mockTarget.fire('blur');
+  assert.deepEqual(im.held, {}, 'held cleared on blur');
+  assert.deepEqual(im.justPressed, {}, 'justPressed cleared on blur');
+  assert.deepEqual(im.padPrev, {}, 'padPrev cleared on blur (v20)');
+});
+
+// ---- resetAllInput (visibilitychange) also clears padPrev
+test('v20: visibilitychange to hidden clears padPrev', () => {
+  let visibilityHandler = null;
+  const mockDoc = {
+    hidden: false,
+    activeElement: null,
+    addEventListener: (type, fn) => { if (type === 'visibilitychange') visibilityHandler = fn; }
+  };
+  const IM = loadInputManagerFull(navWithPads([]), mockDoc);
+  const im = new IM();
+  const listeners = {};
+  const mockTarget = {
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    fire: (type, ev) => { if (listeners[type]) listeners[type](ev || {}); }
+  };
+  im.attach(mockTarget);
+
+  im.held = { light: true };
+  im.padPrev = { light: true, __pause: true };
+
+  assert.ok(visibilityHandler, 'visibilitychange listener registered on document');
+  mockDoc.hidden = true;
+  visibilityHandler();
+  assert.deepEqual(im.held, {}, 'held cleared on visibilitychange');
+  assert.deepEqual(im.padPrev, {}, 'padPrev cleared on visibilitychange (v20)');
+});
+
+// ---- Axis deadzones: horizontal threshold 0.4 (strict >), vertical 0.6 (strict >)
+test('v20: horizontal axis deadzone at 0.4 (strict: 0.4 ignored, 0.41 triggers)', () => {
+  // Below threshold: 0.39 should not trigger right.
+  let pad = makePad([], [0.39, 0]);
+  let IM = loadInputManagerFull(navWithPads([pad]));
+  let im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.right, undefined, 'axis 0.39 below 0.4 deadzone: no right');
+  assert.equal(im.held.left, undefined, 'axis 0.39 above -0.4 deadzone: no left');
+
+  // At the boundary: 0.4 is NOT > 0.4, so it stays inside the deadzone.
+  pad = makePad([], [0.4, 0]);
+  IM = loadInputManagerFull(navWithPads([pad]));
+  im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.right, undefined, 'axis exactly 0.4 is inside deadzone (strict >)');
+
+  // Above threshold: 0.41 triggers right.
+  pad = makePad([], [0.41, 0]);
+  IM = loadInputManagerFull(navWithPads([pad]));
+  im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.right, true, 'axis 0.41 above 0.4 deadzone triggers right');
+
+  // Negative side: -0.4 is NOT < -0.4, so it stays inside the deadzone.
+  pad = makePad([], [-0.4, 0]);
+  IM = loadInputManagerFull(navWithPads([pad]));
+  im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.left, undefined, 'axis exactly -0.4 is inside deadzone (strict <)');
+
+  pad = makePad([], [-0.41, 0]);
+  IM = loadInputManagerFull(navWithPads([pad]));
+  im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.left, true, 'axis -0.41 below -0.4 deadzone triggers left');
+});
+
+test('v20: vertical axis deadzone at 0.6 (strict: 0.6 ignored, 0.61 triggers)', () => {
+  // Below threshold: 0.59 should not trigger down.
+  let pad = makePad([], [0, 0.59]);
+  let IM = loadInputManagerFull(navWithPads([pad]));
+  let im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.down, undefined, 'axis 0.59 below 0.6 deadzone: no down');
+
+  // At the boundary: 0.6 is NOT > 0.6, so it stays inside the deadzone.
+  pad = makePad([], [0, 0.6]);
+  IM = loadInputManagerFull(navWithPads([pad]));
+  im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.down, undefined, 'axis exactly 0.6 is inside deadzone (strict >)');
+
+  // Above threshold: 0.61 triggers down.
+  pad = makePad([], [0, 0.61]);
+  IM = loadInputManagerFull(navWithPads([pad]));
+  im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.down, true, 'axis 0.61 above 0.6 deadzone triggers down');
+
+  // Negative side: -0.6 is NOT < -0.6, so it stays inside the deadzone.
+  pad = makePad([], [0, -0.6]);
+  IM = loadInputManagerFull(navWithPads([pad]));
+  im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.up, undefined, 'axis exactly -0.6 is inside deadzone (strict <)');
+
+  pad = makePad([], [0, -0.61]);
+  IM = loadInputManagerFull(navWithPads([pad]));
+  im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.up, true, 'axis -0.61 below -0.6 deadzone triggers up');
+});
+
+// ---- Dpad buttons 12-15 map to directions
+test('v20: dpad buttons 12-15 map to up/down/left/right', () => {
+  // Button 12 = up
+  let pad = makePad([12]);
+  let IM = loadInputManagerFull(navWithPads([pad]));
+  let im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.up, true, 'dpad 12 -> up');
+  assert.equal(im.justPressed.up, true, 'dpad 12 edge-triggers up');
+
+  // Button 13 = down
+  pad = makePad([13]);
+  IM = loadInputManagerFull(navWithPads([pad]));
+  im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.down, true, 'dpad 13 -> down');
+
+  // Button 14 = left
+  pad = makePad([14]);
+  IM = loadInputManagerFull(navWithPads([pad]));
+  im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.left, true, 'dpad 14 -> left');
+
+  // Button 15 = right
+  pad = makePad([15]);
+  IM = loadInputManagerFull(navWithPads([pad]));
+  im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.right, true, 'dpad 15 -> right');
+});
+
+// ---- Dpad direction release clears held on next poll
+test('v20: dpad release clears held on the next poll', () => {
+  const pad = makePad([14]); // dpad left held
+  const IM = loadInputManagerFull(navWithPads([pad]));
+  const im = new IM();
+  im.pollGamepad();
+  assert.equal(im.held.left, true, 'left held while dpad 14 pressed');
+
+  // Release dpad 14.
+  pad.buttons[14] = { pressed: false };
+  im.justPressed = {};
+  im.pollGamepad();
+  assert.equal(im.held.left, false, 'left released after dpad 14 up');
+  assert.equal(im.padPrev.left, false, 'padPrev.left cleared after release');
+});
+
+// ---- handleGamepadSystem wiring: app.js defines the method and frame calls it
+test('v20: app.js defines handleGamepadSystem and frame calls pollGamepad before paused guard', () => {
+  assert.ok(/App\.prototype\.handleGamepadSystem\s*=\s*function/.test(appSrc),
+    'handleGamepadSystem method defined');
+
+  const frameMatch = appSrc.match(/App\.prototype\.frame\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(frameMatch, 'frame method body found');
+  const frameBody = frameMatch[1];
+  const pollIdx = frameBody.indexOf('this.input.pollGamepad()');
+  const pausedIdx = frameBody.indexOf('!this.paused');
+  assert.ok(pollIdx !== -1, 'frame calls this.input.pollGamepad()');
+  assert.ok(pausedIdx !== -1, 'frame references !this.paused guard');
+  assert.ok(pollIdx < pausedIdx, 'pollGamepad runs before the paused guard');
+  assert.ok(/handleGamepadSystem\(\)/.test(frameBody), 'frame calls handleGamepadSystem()');
+});
+
+// ---- handleGamepadSystem only fires pause during a match, rematch only on matchEnd
+test('v20: handleGamepadSystem source gates pause on match and rematch on matchEnd', () => {
+  const m = appSrc.match(/App\.prototype\.handleGamepadSystem\s*=\s*function\s*\([^)]*\)\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(m, 'handleGamepadSystem body found');
+  const body = m[1];
+  assert.ok(/justPressed\.__pause/.test(body), 'checks justPressed.__pause');
+  assert.ok(/justPressed\.__rematch/.test(body), 'checks justPressed.__rematch');
+  assert.ok(/togglePause\(\)/.test(body), 'pause edge calls togglePause()');
+  assert.ok(/handleReplayButton\(\)/.test(body), 'rematch edge calls handleReplayButton()');
+  assert.ok(/'matchEnd'/.test(body), 'rematch gated on matchEnd appState');
+  assert.ok(/mode !== 'menu'/.test(body), 'both gated on non-menu mode');
+});

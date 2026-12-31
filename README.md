@@ -149,8 +149,8 @@ This is an AI-assisted entry. AI coding tools wrote most of the code and tests. 
 | Dash / Parry (parry stance: first 8 dash frames; a strike's startup eats into the window, so vs a 4f-startup Light dash within ~4f) | `L` or `C` | `X` (button 2) | `D` button |
 | **Throw** (unblockable grab; true 6-frame tech window after grab contact, frames 0-5; effective reach ~60px) | `E` or `U` | `LB` (button 4) | `T` button |
 | **Echo Surge** (costs 50% Echo Meter; effective reach ~95px with lunge drift) | `Q` or `I` | `RB` (button 5) | `S` button |
-| Pause / Resume | `P` | - | HUD Pause button |
-| Replay / Restart | `R` | - | HUD Replay button |
+| Pause / Resume | `P` | `Start` (button 9) | HUD Pause button |
+| Replay / Restart | `R` | `Select` (button 8, on match-end screen) | HUD Replay button |
 | Mute / Unmute | `M` | - | HUD Sound button |
 | Menu | `Esc` | - | HUD Menu button |
 
@@ -235,7 +235,7 @@ npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge,
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 80, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v14.test.js` 48, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v13.test.js` 38, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/v17.test.js` 22, `tests/v121.test.js` 20, `tests/v131.test.js` 15, `tests/hygiene.test.js` 14, `tests/v12.test.js` 12, `tests/v133.test.js` 10, `tests/v134.test.js` 10, `tests/v16.test.js` 9, `tests/v15.test.js` 5, `tests/judge.test.js` 13 (730 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 95, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v14.test.js` 48, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v13.test.js` 38, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/v17.test.js` 22, `tests/v121.test.js` 20, `tests/v131.test.js` 15, `tests/hygiene.test.js` 14, `tests/v12.test.js` 12, `tests/v133.test.js` 10, `tests/v134.test.js` 10, `tests/v16.test.js` 9, `tests/v15.test.js` 5, `tests/judge.test.js` 13 (745 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run

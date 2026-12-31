@@ -107,8 +107,10 @@
     // blur that is not followed by pointercancel (mobile app switch,
     // notification shade) leaves the button convinced a finger is still
     // down, so the next press early-returns and is silently ignored.
+    // v20: padPrev is cleared too so no stale gamepad edge state survives
+    // a focus-loss reset.
     function resetAllInput() {
-      self.held = {}; self.justPressed = {};
+      self.held = {}; self.justPressed = {}; self.padPrev = {};
       for (var i = 0; i < self._touchResets.length; i++) self._touchResets[i]();
     }
     target.addEventListener('blur', resetAllInput);
@@ -120,6 +122,19 @@
         if (document.hidden) resetAllInput();
       });
     }
+    // v20: controller disconnect safety. If a gamepad is unplugged mid-hold,
+    // the polling loop stops seeing it and padPrev entries would stay true
+    // indefinitely, leaving held actions stuck. Release everything the
+    // gamepad was holding so no input survives the disconnect. Only
+    // padPrev-tracked actions are released; keyboard holds are untouched.
+    target.addEventListener('gamepaddisconnected', function () {
+      for (var action in self.padPrev) {
+        if (self.padPrev[action]) {
+          self.held[action] = false;
+          self.padPrev[action] = false;
+        }
+      }
+    });
   };
 
   // Attach multi-touch virtual controls. Each button maps to one action and
@@ -180,6 +195,7 @@
   // Poll HTML5 Gamepad API. Standard mapping:
   // dpad 12-15 / axis 0 -> directions, 0 (A) -> light, 1 (B) -> heavy,
   // 2 (X) -> dash/parry, 3 (Y) -> jump, 4 (LB) -> throw, 5 (RB) -> special.
+  // 9 (Start) -> pause toggle, 8 (Select) -> rematch on match end.
   // In 1-button mode A is the one button.
   InputManager.prototype.pollGamepad = function () {
     // P1-3: guard the API itself, then wrap the call in try/catch. A strict
@@ -194,9 +210,11 @@
       return;
     }
     if (!pads) return;
+    var anyConnected = false;
     for (var i = 0; i < pads.length; i++) {
       var pad = pads[i];
       if (!pad || !pad.connected) continue;
+      anyConnected = true;
       var b = pad.buttons;
       var ax = pad.axes[0] || 0;
       var ay = pad.axes[1] || 0;
@@ -219,6 +237,28 @@
         set('up', (b[3] && b[3].pressed) || (b[12] && b[12].pressed) || ay < -0.6);
         set('throw', b[4] && b[4].pressed);
         set('special', b[5] && b[5].pressed);
+      }
+      // v20: system buttons are edge-triggered only and never enter held.
+      // Start (9) requests a pause toggle; Select (8) requests a rematch.
+      // The App consumes these in handleGamepadSystem after each poll.
+      var pauseDown = !!(b[9] && b[9].pressed);
+      if (pauseDown && !self.padPrev.__pause) self.justPressed.__pause = true;
+      self.padPrev.__pause = pauseDown;
+      var rematchDown = !!(b[8] && b[8].pressed);
+      if (rematchDown && !self.padPrev.__rematch) self.justPressed.__rematch = true;
+      self.padPrev.__rematch = rematchDown;
+    }
+    // v20: disconnect safety. When no pad reports connected but padPrev
+    // still holds active entries, a controller was unplugged mid-hold and
+    // the loop above never ran the set closure to release them. Clear every
+    // gamepad-held action so no input stays stuck. Only padPrev-tracked
+    // actions are released; a blanket held reset would wipe keyboard holds.
+    if (!anyConnected) {
+      for (var action in self.padPrev) {
+        if (self.padPrev[action]) {
+          self.held[action] = false;
+          self.padPrev[action] = false;
+        }
       }
     }
   };
@@ -929,7 +969,9 @@
 
   // ------------------------------------------------------------- simulation
   App.prototype.currentInputs = function () {
-    this.input.pollGamepad();
+    // v20: pollGamepad moved to frame() so gamepad system buttons (Start,
+    // Select) are polled even while paused; stepSimulation returns early
+    // when paused and would never reach this call.
     var p1 = this.input.consume();
     var p2;
     if (this.mode === 'demo' && this.demo) {
@@ -1794,6 +1836,11 @@
     var dt = Math.min(120, now - this.lastTime);
     this.lastTime = now;
 
+    // v20: poll gamepad once per frame before the paused guard so system
+    // buttons (Start=pause, Select=rematch) work even while paused.
+    this.input.pollGamepad();
+    this.handleGamepadSystem();
+
     if (!this.manual && !this.paused) {
       this.accumulator += dt;
       var guard = 0;
@@ -1811,6 +1858,23 @@
       this.renderer.draw(null, 1);
     }
     if (global.requestAnimationFrame) global.requestAnimationFrame(this._boundFrame);
+  };
+
+  // v20: consume edge-triggered gamepad system buttons polled by frame().
+  // Start (button 9) toggles pause during a match; Select (button 8) triggers
+  // a rematch only on the match-end screen so it never interferes with
+  // active combat. Both mirror their keyboard equivalents (P/Escape, R).
+  App.prototype.handleGamepadSystem = function () {
+    if (this.input.justPressed.__pause) {
+      this.input.justPressed.__pause = false;
+      if (this.mode !== 'menu' && this.match) this.togglePause();
+    }
+    if (this.input.justPressed.__rematch) {
+      this.input.justPressed.__rematch = false;
+      if (this.mode !== 'menu' && this.match && this.appState === 'matchEnd') {
+        this.handleReplayButton();
+      }
+    }
   };
 
   // ------------------------------------------------------------- test hooks
