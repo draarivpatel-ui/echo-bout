@@ -173,3 +173,16 @@ test('README per-file test counts match the actual test files (docs never drift)
   assert.equal(Number(totalMatch[1]), totalActual,
     'README total ' + totalMatch[1] + ' matches actual ' + totalActual);
 });
+
+test('origin date and jam wording are honest (Made in December 2026, not built for Forbidden Finds)', () => {
+  const html = read('index.html');
+  const readme = read('README.md');
+  for (const [name, text] of [['index.html', html], ['README.md', readme]]) {
+    assert.ok(text.includes('Made in December 2026.'), name + ' states Made in December 2026.');
+    assert.ok(!/Built for Forbidden Finds/i.test(text), name + ' does not claim Built for Forbidden Finds');
+    assert.ok(!/Created for Forbidden Finds/i.test(text), name + ' does not claim Created for Forbidden Finds');
+    assert.ok(!/written for this jam/i.test(text), name + ' does not claim written for this jam');
+  }
+  assert.ok(html.includes('All game code is original.'), 'index.html states All game code is original.');
+  assert.ok(readme.includes('All game code is original.'), 'README.md states All game code is original.');
+});

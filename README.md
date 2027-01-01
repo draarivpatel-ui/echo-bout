@@ -1,10 +1,8 @@
 # Echo Bout
 
-**A zero-dependency, offline-capable HTML5 Canvas fighting game where your next opponent is a Reactive Echo Ghost trained on your own habits.**
+Your next opponent learns from you. Round 1 is a normal sparring partner. After every round the game looks at what you did, and the next fighter shifts to beat those habits. Jump a lot, and it starts hitting you out of the air. The screen shows what it learned, so you know which habit to break.
 
-Built for **Forbidden Finds Jam 1: Fighting Games** (itch.io).
-
-Also entered in the **itch.io 2026 Annual Jam** and **AI Browser Game Jam 6**.
+Made in December 2026. Entered in **Forbidden Finds Jam 1: Fighting Games** (itch.io), the **itch.io 2026 Annual Jam**, and **AI Browser Game Jam 6**.
 
 Live at: https://aariv.xyz/echo-bout/
 
@@ -12,7 +10,7 @@ Repo: https://github.com/draarivpatel-ui/echo-bout
 
 ## AI-Assistance Disclosure
 
-This is an AI-assisted entry. AI coding tools wrote most of the code and tests. All game code in this repo is original and written for this jam. No third-party game code, engines, or assets are included. The simulation, AI, renderer, audio, tests, and tooling are all first-party, zero-dependency JavaScript.
+This is an AI-assisted entry. AI coding tools wrote most of the code and tests. Made in December 2026. All game code is original. No third-party game code, engines, or assets are included.
 
 ## The Hook: Reactive Round Ghost
 
@@ -235,7 +233,7 @@ npm run smoke   # headless-Chromium QA (boot, attract mode, combat, throw/surge,
 npm run smoke -- --http   # same, served from an HTTP subpath (verifies manifest + service worker)
 ```
 
-Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 95, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v14.test.js` 48, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v13.test.js` 38, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/v17.test.js` 22, `tests/v121.test.js` 20, `tests/v131.test.js` 15, `tests/hygiene.test.js` 14, `tests/v12.test.js` 12, `tests/v133.test.js` 10, `tests/v134.test.js` 10, `tests/v16.test.js` 9, `tests/v15.test.js` 5, `tests/judge.test.js` 13 (745 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
+Test breakdown: `tests/engine.test.js` 86, `tests/app.test.js` 95, `tests/v8.test.js` 77, `tests/v7.test.js` 56, `tests/v14.test.js` 48, `tests/v10.test.js` 46, `tests/v11.test.js` 42, `tests/v13.test.js` 38, `tests/v6.test.js` 36, `tests/v9.test.js` 36, `tests/echo.test.js` 33, `tests/a11y.test.js` 22, `tests/v17.test.js` 22, `tests/v121.test.js` 20, `tests/v131.test.js` 15, `tests/hygiene.test.js` 15, `tests/v12.test.js` 12, `tests/v133.test.js` 10, `tests/v134.test.js` 10, `tests/v16.test.js` 9, `tests/v15.test.js` 5, `tests/judge.test.js` 13 (746 total). An automated parity check in `tests/hygiene.test.js` re-verifies these per-file counts and the total on every `npm test`.
 
 The simulation (`src/engine.js`, `src/echo_ai.js`) is pure deterministic
 fixed-timestep (60 Hz) code with **zero DOM dependencies**. The same files run
@@ -263,4 +261,4 @@ scripts/smoke.js      headless-Chromium QA via CDP (zero npm deps)
 
 ## License
 
-MIT. See LICENSE file. Created for Forbidden Finds Jam 1: Fighting Games.
+MIT. See LICENSE file. Made in December 2026.
