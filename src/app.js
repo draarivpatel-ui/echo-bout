@@ -62,6 +62,8 @@
     this.held = {};        // action -> bool (directions may be held)
     this.justPressed = {}; // action -> bool (buttons, edge-triggered)
     this.oneButton = false;
+    this.touchUsed = false;
+    this.onTouchUse = null;
     this.padPrev = {};
     this.enabled = true;
     this.gameplayActive = null; // set by App: () => true during live play
@@ -161,6 +163,10 @@
         e.preventDefault();
         if (activePointer !== null) return; // already tracking a pointer
         activePointer = e.pointerId;
+        if (!self.touchUsed) {
+          self.touchUsed = true;
+          if (typeof self.onTouchUse === 'function') self.onTouchUse();
+        }
         effectiveAction = (action === 'one' || (self.oneButton && ONE_ROUTED[action])) ? '__one' : action;
         if (!self.held[effectiveAction]) self.justPressed[effectiveAction] = true;
         self.held[effectiveAction] = true;
@@ -320,8 +326,29 @@
       'DASH (L) through an attack to parry it.',
       'Build Echo Meter by fighting. At 50% press Q to unleash Echo Surge.'
     ];
+    this.touchRound1Hints = [
+      'Arrows move · L=light · H=heavy · D=dash/parry · T=throw · S=surge',
+      'Hold BACK arrow to guard. Hold DOWN arrow to crouch-block lows.',
+      'Tap T (Throw) to beat guards. Tap T again within 6 frames to tech their throw.',
+      'Tap D (Dash) through an attack to parry it.',
+      'Build Echo Meter by fighting. At 50% tap S to unleash Echo Surge.'
+    ];
+    this.touchOneButtonHints = [
+      'Arrows move · 1=light · forward+1=heavy · down+1=dash/parry',
+      'Up arrow=jump · hold BACK arrow to guard · hold DOWN arrow to crouch-block.',
+      'Tap down+1 through an attack to parry it.'
+    ];
     this.hintTimer = 0;
     this.currentHint = '';
+    var selfApp = this;
+    this.input.onTouchUse = function () {
+      var idx = selfApp.round1Hints.indexOf(selfApp.currentHint);
+      if (idx !== -1) {
+        var touchList = selfApp.getActiveRound1Hints();
+        selfApp.currentHint = touchList[Math.min(idx, touchList.length - 1)];
+        selfApp.renderer.controlHintText = selfApp.currentHint;
+      }
+    };
     this.echoCardLines = null;   // v6: 3-line adaptation summary
     this.echoCardVisible = false; // v6: HUD toggle state
     this.postMatchLines = null;  // v7: post-match habit breakdown lines
@@ -492,6 +519,18 @@
     this.startAttract();
   };
 
+  App.prototype.isTouchMode = function () {
+    if (this.input && this.input.touchUsed) return true;
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  };
+
+  App.prototype.getActiveRound1Hints = function () {
+    if (this.isTouchMode()) {
+      return (this.input && this.input.oneButton) ? this.touchOneButtonHints : this.touchRound1Hints;
+    }
+    return this.round1Hints;
+  };
+
   App.prototype.startArcade = function () {
     this.mode = 'arcade';
     this.appState = 'playing';
@@ -525,6 +564,7 @@
     this.renderer.emergingHabitText = '';
     this.hintTimer = 0;
     this.currentHint = this.round1Hints[0];
+    if (this.isTouchMode()) this.currentHint = this.getActiveRound1Hints()[0];
     this.renderer.controlHintText = this.currentHint;
     this.renderer.setBanner('ROUND 1', 'Sunlit Courtyard: Sparring', 110);
     this.hideMenu();
@@ -560,7 +600,8 @@
     this.renderer.setArena(1);
     this.renderer.echoProfileText = '';
     this.renderer.habitLockText = '';
-    this.renderer.setBanner('TRAINING LAB', 'Hitboxes ON, R = slow-mo replay', 110);
+    var trainingSub = this.isTouchMode() ? 'Hitboxes ON, tap Replay for slow-mo' : 'Hitboxes ON, R = slow-mo replay';
+    this.renderer.setBanner('TRAINING LAB', trainingSub, 110);
     this.replayBuffer = [];
     this.hideMenu();
     this.snap = this.match.snapshot();
@@ -1121,8 +1162,9 @@
           this.renderer.controlHintText = this.currentHint;
         } else if (this.hintTimer >= 180) {
           this.hintTimer = 0;
-          var idx = this.round1Hints.indexOf(this.currentHint);
-          this.currentHint = this.round1Hints[(idx + 1) % this.round1Hints.length];
+          var activeHints = this.getActiveRound1Hints();
+          var idx = activeHints.indexOf(this.currentHint);
+          this.currentHint = activeHints[(idx + 1) % activeHints.length];
           this.renderer.controlHintText = this.currentHint;
         }
       }
@@ -1808,7 +1850,8 @@
     this.appState = 'replay';
     this.replayIndex = Math.max(0, this.replayBuffer.length - 240);
     this.replayTimer = 0;
-    this.renderer.setBanner('SLOW-MO REPLAY', '0.25x, any key to exit', 100000);
+    var replaySub = this.isTouchMode() ? '0.25x, tap Replay to exit' : '0.25x, any key to exit';
+    this.renderer.setBanner('SLOW-MO REPLAY', replaySub, 100000);
   };
 
   App.prototype.stepReplay = function () {
@@ -1952,7 +1995,7 @@
       // v14 P0-1/P0-2: emerging habit + control hint hooks
       getEmergingHabitText: function () { return self.emergingHabitText; },
       getCurrentHint: function () { return self.currentHint; },
-      getRound1Hints: function () { return self.round1Hints.slice(); },
+      getRound1Hints: function () { return self.getActiveRound1Hints().slice(); },
       getEchoReadState: function () {
         if (!self.match) return null;
         return {
@@ -2181,6 +2224,11 @@
       // is on (CSS keys off the .one-on class on #touch-controls).
       var tc = byId('touch-controls');
       if (tc) tc.classList.toggle('one-on', app.input.oneButton);
+      if (app.mode === 'arcade' && app.appState === 'playing' && !app.echoProfile && app.match && app.match.round === 1 && app.isTouchMode()) {
+        app.hintTimer = 0;
+        app.currentHint = app.getActiveRound1Hints()[0];
+        app.renderer.controlHintText = app.currentHint;
+      }
       if (EchoAudio) EchoAudio.click();
     });
     // v11: Retry Drill relaunches the running counter-habit drill preset.
